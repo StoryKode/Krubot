@@ -56,10 +56,11 @@ use KrubiK\WebApps\DTOs\WebRequest; // ⚡ Our Sacred WebRequest HyperDTO, for W
  * 2. SYNC WEBAPP: Authenticated, processed in real-time, and returns a direct response.
  *
  * This consolidation enhances developer experience (HyperDX) and centralizes control.
- * 
+ *
  * @author DoKtor K.
- * @link https://StoryKo.de/Krubot Official website of engine.
- * @version Krubot: ×RC.9×
+ * @link https://StoryKo.de/Krubot Global website of Krubot ManifestorEngine.
+ * @link https://DevGX.ir/Krubot  Persian website of Krubot ManifestorEngine.
+ * @version 0.9.3-RC.9
  * @license MIT
 */
 class QuantumGatewayController extends Controller
@@ -69,7 +70,7 @@ class QuantumGatewayController extends Controller
      * Cache the sync decision to avoid re-evaluating on every call.
      * @var bool|null
      */
-    private ?bool $shouldDispatchSync = null;
+    private static ?bool $shouldDispatchSync = null;
 
     /**
      * Base filename for the Web Render assets (JS/CSS).
@@ -84,19 +85,6 @@ class QuantumGatewayController extends Controller
         protected KrubotManager $manager,
         protected Krubot $engine
     ) {}
-
-
-    // A new method in as a dedicated utility
-    public function extractQuickId(string $driver, array $payload): ?string
-    {
-        // This logic can be more complex, residing within each driver's domain
-        return match($driver) {
-            'rubika'   => $payload['message_update']['message_id'] ?? null,
-            'telegram' => (string)($payload['update_id'] ?? null),
-            'bale'     => (string)($payload['update_id'] ?? null),
-            default    => null,
-        };
-    }
 
     // =====================================================================
     //  FATE 1: ASYNCHRONOUS¦OR¦SYNCHRONOUS WEBHOOK HANDLING
@@ -175,8 +163,8 @@ class QuantumGatewayController extends Controller
         //
         // Note: Cast to string ensures consistency across drivers.
         // -----------------------------------------------------------------
-        $rawMsgId = $this->extractQuickId($driver, $payload);
-        if ($rawMsgId && $this->isDuplicate((string)$rawMsgId, $driver)) {
+        $rawMsgId = static::extractQuickId($driver, $payload);
+        if ($rawMsgId && static::isDuplicate((string)$rawMsgId, $driver)) {
             return response()->json(['ok' => true, 'status' => 'duplicate_fast_fail']);
         }
 
@@ -208,7 +196,7 @@ class QuantumGatewayController extends Controller
 
         // Fallback Idempotency: If we missed the ID (e.g. obscured structure),
         // check again using the DTO's signature, BUT only if we didn't check already.
-        if (!$rawMsgId && $this->isDuplicate($dto->signature(), $driver)) {
+        if (!$rawMsgId && static::isDuplicate($dto->signature(), $driver)) {
              return response()->json(['ok' => true, 'status' => 'duplicate_dto_check']);
         }
 
@@ -234,18 +222,18 @@ class QuantumGatewayController extends Controller
         //   2. It holds tokens/curl handles → security risk in queue payload.
         //   3. The worker may run in a different bot context → must re-resolve.
         // =================================================================
-        $this->dispatchConditionally(
+        static::dispatchConditionally(
             new HandleDriverUpdate(
-                dto:      $dto,
-                driverName: $driverName,
-                platformName: $platformName,
+                dto:            $dto,
+                driverName:     $driverName,
+                platformName:   $platformName,
                 operativeName:  $operativeName
             ),
             $request
         );
 
         return response()->json([
-            'status' => $this->shouldDispatchSync($request) ? 'processed_sync' : 'queued',
+            'status' => static::shouldDispatchSync($request) ? 'processed_sync' : 'queued',
             'operativeName' => $operativeName,
             'platform'      => $platformName,
             'driver'        => $driverName
@@ -357,7 +345,6 @@ class QuantumGatewayController extends Controller
             // We report the error to the global handler (Sentry, Log, etc.)
             // while maintaining the user experience with a clean, localized error response.
             report($e);
-            /// dd($e);
             
             return response()->json([
                 'status' => 'error',
@@ -439,11 +426,11 @@ JS,
      * @param object $job The job instance to be dispatched.
      * @param Request $request The current HTTP request.
     */
-    private function dispatchConditionally(object $job, Request $request): void
+    public static function dispatchConditionally(object $job, Request $request): void
     {
         // The Gatekeeper's job is done. The pure DTO and its identity are handed off to ::
 
-        if ($this->shouldDispatchSync($request)) {
+        if (static::shouldDispatchSync($request)) {
             // A ## sync_process()
             // It's The Magician's spell for immediacy. Blocks execution until done.
             dispatch_sync($job);
@@ -465,22 +452,51 @@ JS,
      * @param Request $request
      * @return bool
     */
-    private function shouldDispatchSync(Request $request): bool
+    public static function shouldDispatchSync(Request $request): bool
     {
+        /*** Breaks Ocatne //
         // Memoization: calculate the decision only once per request.
-        if ($this->shouldDispatchSync !== null) {
-            return $this->shouldDispatchSync;
+        if (static::$shouldDispatchSync !== null) {
+            return static::$shouldDispatchSync;
         }
+        ***/
 
         // Priority 1: Check for the magic debug header.
         // A Rebel's backdoor for forcing sync behaviour.
         if (filter_var($request->header(config('krubot.queue.sync_response_header', 'X-Krubot-Sync-Dispatch')), FILTER_VALIDATE_BOOLEAN)) {
-            return $this->shouldDispatchSync = true;
+            return static::$shouldDispatchSync = true;
         }
 
         // Priority 2: Fallback to the environment configuration.
         // The Architect's setting for the entire environment.
-        return $this->shouldDispatchSync = (bool) config('krubot.queue.sync_response_enable', false);
+        return static::$shouldDispatchSync = (bool) config('krubot.queue.sync_response_enable', false);
+    }
+
+    /**
+     * A dedicated static utility to quickly extract message/update IDs for fast idempotency checks.
+     * Accessible by both the Controller and Procedural Citadel [KrubotWebhook | HyperionLink]
+     *
+     * @param string|null $driver Driver or platform name
+     * @param array $payload Incoming request data
+     * @return string|null
+    */
+    public static function extractQuickId(?string $driver, array $payload): ?string
+    {
+        // This logic can be more complex, residing within each driver's domain
+        return match($driver) {
+            'rubika'   => $payload['message_update']['message_id'] ?? null,
+            'telegram' => (string)($payload['update_id'] ?? null),
+            'bale'     => (string)($payload['update_id'] ?? null),
+            default    => null,
+        };
+
+        // Fast pattern matching for driver/platform types
+        /*** return match(true) {
+            str_contains($driver, 'rubika')   => $payload['message_update']['message_id'] ?? null,
+            str_contains($driver, 'telegram'),
+            str_contains($driver, 'bale')     => isset($payload['update_id']) ? (string)$payload['update_id'] : null,
+            default                          => null,
+        }; ***/
     }
 
     /**
@@ -492,7 +508,7 @@ JS,
      * @param string $driver    The resolved driver identity.
      * @return bool True if it's a duplicate.
     */
-    private function isDuplicate(string $signature, string $driver): bool
+    public static function isDuplicate(string $signature, string $driver): bool
     {
         // Namespaced by driver to prevent cross-platform collisions.
         $cacheKey = "krubot:msg_sig:{$driver}:{$signature}";
@@ -504,7 +520,7 @@ JS,
     }
 
     /*
-    private function unrecognizedRequest(): JsonResponse
+    private static function unrecognizedRequest(): JsonResponse
     {
         // Nemesis couldn't identify the request platform.
         return response()->json([

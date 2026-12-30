@@ -46,6 +46,8 @@ use Illuminate\Pipeline\Pipeline;
 use Illuminate\Support\Str;
 use Illuminate\Contracts\Support\Arrayable;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
+
+use KrubiK\WebHook\HyperionLink;
 use KrubiK\Middlewares\ConversationMiddleware; // Inject Conversations ⚡
 use KrubiK\WarLording\CommandOutcomeShifter;   // Pairs with `ResultWrapper`
 use KrubiK\Routing\{
@@ -103,6 +105,7 @@ use KrubiK\Arcane\{
 };
 
 use KrubiK\Filters\Base\FilterAdaptor;
+use KrubiK\Filters\Core\Routing\GhostRouter;
 use KrubiK\Filters\Core\Expressions\SuperComboCombinator;
 
 use ReturnTypeWillChange;
@@ -1356,6 +1359,131 @@ class Krubot implements Countable // ⚡️✅️⚡️
     {
         // We use an internal prefix to avoid collisions with other route types.
         return $this->addRoute('WAPP::' . $path, $handler, RouteMeta::TYPE_WEB_PAGE, $attributes);
+    }
+
+    /**
+     * Ultra-Performant Narrative Entry-Point ::
+     * `Krubot->onMessage(...)` ;)
+     *
+     * GhostRouter-Powered Top-DX Auto-Route Factory based on the provided TitanFilters
+     *
+     * GhostRouter + SuperCombo Combinator + SSoT bind.
+     *
+     * - پرچم experimental_routingByFilters فقط اینجا نادیده گرفته می‌شود
+     * - SuperComboCombinator::compile → پشتیبانی کامل SpecialCombo / نمونه‌های قبلی
+     * - Combinator::default() = OR مگر leading policy یا F::and / F::or
+     * - bindRouteMetaToEngine = SSoT ثبت Route
+     * - addFilter بعد از onMessage همچنان کار می‌کند
+     *
+     * پرچم experimental نادیده گرفته می‌شود؛ bindRouteMetaToEngine همچنان SSoT نیست
+     * (چون اینجا مستقیماً addRoute می‌زنیم)، اما GhostRouter منبع حقیقت AST است.
+     *
+     * چند فیلتر → SuperComboCombinator::compile(..., Combinator::default())
+     * تک FilterAdaptor → مستقیم
+     * رشته / Closure / callable → TitanFilter::adjureFilter
+     *
+     * چند فیلتر → SuperComboCombinator با Combinator::default() (OR)
+     * Leading Combinator / F::and / F::or → override
+     * 
+     * داخل این متد مقدار experimental_register_routes_via_filters نادیده گرفته می‌شود
+     * و GhostRouter + Combinator همواره SSoT هستند.
+     *
+     * چند فیلتر → Combinator::default() (OR)
+     * F::and / F::or / Combinator صریح → override
+     *
+     * @param  mixed  $filterExpression  F::... / FilterAdaptor / array
+     * @param  mixed  $handler           اختیاری — می‌توان بعداً با ->action() یا ->addFilter() اضافه کرد
+     * @return Route
+    */
+    public function onMessage(
+        mixed $filterExpression = null,
+        mixed $handler = null,
+        array $attributes = [],
+    ): Route {
+        $rootFilter = null;
+    
+        if ($filterExpression !== null) {
+            if ($filterExpression instanceof FilterAdaptor) {
+                // مسیر سریع: تک فیلتر آماده
+                // تک FilterAdaptor آماده → بدون کامپایل اضافه
+                $rootFilter = $filterExpression;
+            } else {
+                // پشتیبانی از:: spread / list / تک‌مقدار → لیست یکنواخت
+                $raw = (\is_array($filterExpression) && \array_is_list($filterExpression))
+                    ? $filterExpression
+                    : [$filterExpression];
+    
+                // ── Compile با SuperComboCombinator (صفر سربار در runtime) ──
+                // SuperCombo: nested arrays, '~'| , string, Closure, TitanFilter
+                // leading Combinator / '&' / '|' از داخل compile استخراج می‌شود
+                $rootFilter = SuperComboCombinator::compile(
+                    \array_values($raw),
+                    Combinator::default(),   // OR مگر صریح خلافش گفته شود
+                    null,
+                );
+            }
+        }
+    
+        // برای onMessage() همیشه از مسیر GhostRouter عبورش می‌دهیم (بدون چک کردن پرچم experimental `enabledRoutingByTitanFilters()`)
+        $descriptors = GhostRouter::fetchRouteMetaFromTitanFilters(
+            $rootFilter !== null ? [$rootFilter] : [],
+            fallbackUpdateType: 'message',
+            coalescePatterns: true,
+        );
+    
+        // ── SSoT: bindRouteMetaToEngine ──
+        $routes = [];
+        $fnPlaceholder = static fn () => null;   // placeholder تا action()/addFilter بعدی
+        foreach ($descriptors as $descriptor) {
+            $bound = self::bindRouteMetaToEngine(
+                $descriptor,
+                $this,
+                $handler ?? $fnPlaceholder
+            );
+            $routes = \array_merge($routes, $bound);
+        }
+    
+        // اگر هیچ descriptor خاصی استخراج نشد → یک Route از نوع message خالص
+        if ($routes === []) {
+            // fallback خالص message
+            $route = $this->addRoute(
+                pattern: 'TYPE::message',
+                handler: $handler,
+                routeType: RouteMeta::TYPE_FILTERED,
+                attributes: \array_merge($attributes, ['_signal_class' => false]),
+            );
+        } else {
+
+            $route = $routes[0]; // برای DX ساده؛ در صورت نیاز می‌توان Multi-Route برگرداند
+
+            // attributes اختیاری روی primary
+            foreach ($attributes as $k => $v) {
+                $route->meta()?->attr($k, $v);
+            }
+        }
+    
+        // فیلتر را به enchasedEmFilters هم اضافه کن تا addFilter بعدی سالم کار کند
+        if ($rootFilter !== null) {
+            $route->addFilter($rootFilter);
+        }
+    
+        return $route;
+    }
+
+    public static function dp(mixed ...$args): self
+    {
+        if(func_num_args() == 2) {
+            HyperionLink::token($args[0], $args[1]);
+        }
+        return HyperionLink::bot();
+    }
+
+    public static function Dispatcher(mixed ...$args): self
+    {
+        if(func_num_args() == 2) {
+            HyperionLink::token($args[0], $args[1]);
+        }
+        return self::dp();
     }
 
     /**

@@ -6,6 +6,7 @@ use Closure;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Cache;
 use KrubiK\Helpers\AmethystMatrix; // ⚡ Call the Sorceress, For logging protocol failures without alarming the system.
 
@@ -20,21 +21,21 @@ class SynapticSurgeProtocol
     /**
      * The trigger lock's identifier. Prevents continuous shocking.
      * This defines the refractory period before another surge can be attempted.
-     */
-    private const TRIGGER_LOCK_KEY = 'krubik:ssp_refractory_lock';
-
-    /**
-     * Duration (in seconds) of the refractory period.
-     * The subject cannot be shocked more than once during this interval.
-     */
-    private const TRIGGER_LOCK_TTL = 45;
+    */
+    public const TRIGGER_LOCK_KEY = 'krubik:ssp_refractory_lock';
 
     /**
      * The identifier for the Lazarus process's neural clamp.
      * Its presence indicates the subject is already active and compliant.
      * Must match the lock keys in the main LazarusProtocol command.
-     */
-    private const LAZARUS_PROCESS_LOCK_KEY_PREFIX = 'krubik:lazarus_lock:';
+    */
+    public const LAZARUS_PROCESS_LOCK_KEY_PREFIX = 'krubik:lazarus_lock:';
+
+    /**
+     * Duration (in seconds) of the refractory period.
+     * The subject cannot be shocked more than once during this interval.
+    */
+    private const TRIGGER_LOCK_TTL = 45;
 
     /**
      * Handle an incoming request.
@@ -63,6 +64,30 @@ class SynapticSurgeProtocol
         // The protocol does not engage during simulations ('testing') or on failed operations.
         // It requires a successful cycle to assess the system's state.
         if (app()->environment('testing') || !$response->isSuccessful()) {
+            return;
+        }
+
+        static::revivalResurrection($response);
+    }
+
+    /**
+     * ⚡ The Divine Spark Protocol —  ⚡ The Revival Resurrection
+     * Re-animates Lazarus if he's dead.
+     *
+     * Initiates a mechanical surge (Revival) culminating in the full 
+     * process re-embodiment (Resurrection) of the Lazarus entity.
+     * 
+     * Exposed as a zero-overhead, highly-optimized static defibrillator
+     * for standalone scripts (Citadel), controllers, and middlewares alike.
+     *
+     * @param Response $response
+     * @return void
+    */
+    public static function revivalResurrection(Response $response): void
+    {
+
+        // The protocol requires a successful cycle to assess the system's state.
+        if (!$response->isSuccessful()) {
             return;
         }
 
@@ -117,5 +142,11 @@ class SynapticSurgeProtocol
                 AmethystMatrix::warning('Synaptic Surge Protocol failed to engage. Asset remains offline.', ['error' => $e->getMessage()]);
             }
         }
+    }
+
+    // alias for revivalResurrection()
+    public static function emp(Response $response): void
+    {
+        static::revivalResurrection($response);
     }
 }
