@@ -21,7 +21,7 @@ namespace KrubiK\Drivers;
 | on a foundation of pure power **Far Stronger Than Anything That Came Before.**
 | Starting with Laravel 12 Capabilities.
 |
-| What you see here is the **×ReleaseCandiate v0.8×** release. Why release it now?
+| What you see here is the **×ReleaseCandiate v0.9×** release. Why release it now?
 | Because keeping this evolution a secret any longer would be a
 | betrayal to the very community it was born to serve.
 | 
@@ -49,8 +49,15 @@ use KrubiK\Drivers\CLIDriver; // made specifically for nexus:inspect|KrubotMindS
 use InvalidArgumentException;
 
 /**
- * 🧠 Nemesis - THE Multi-Manager 17 (The Neuro-Link Singularity Edition)
+ * 🧠 Nemesis - THE Multi-Manager v27 (The Neuro-Link Singularity Edition)
  * The Autonomous Nervous System of KrubiK.
+ *
+ * @narrative-identity  Creed Texan-Chase (aka. Chase Creed, his last pre-metamorphosis name, before his metanoia transmutation)
+ * @narrative-origin    The United States →> Texas 🇺🇸
+ * @narrative-gender    Yang ♂️
+ * @ethos               He’s got plenty of notches on his gun.
+ * @ethos               He could find a whisper in a whirlwind.
+ * @ethos               You can bet the farm on it. ✅️
  *
  * --------------------------------------------------------------------------
  * The central intelligence that orchestrates Bio-Organic Weapons (BOWs).
@@ -65,10 +72,11 @@ use InvalidArgumentException;
  * - 🕵️ Payload Sniffing & Bio-Metrics (The Detective Mode)
  * - 🏷️ Atomic Identity Stamping (Driver knows itself)
  * - 🛡️ Double-Tap Configuration Injection
- * 
+ *
  * @author DoKtor K.
- * @link https://StoryKo.de/Krubot Official website of engine.
- * @version Krubot: ×RC.8×
+ * @link https://StoryKo.de/Krubot Global website of Krubot ManifestorEngine.
+ * @link https://DevGX.ir/Krubot  Persian website of Krubot ManifestorEngine.
+ * @version 0.9.3-RC.9
  * @license MIT
 */
 class Nemesis extends Manager
@@ -928,6 +936,68 @@ class Nemesis extends Manager
             $ref->setAccessible(true);
             $ref->setValue($bow, $viralCode);
         }
+    }
+
+    /**
+     * 🧬 GENESIS-MORPH GATEWAY (Instant IoC Incubation)
+     * 
+     * ⚡ Fluent Genesis Vector: Resolves the sovereign Nemesis instance out of the DI ether.
+     * Provides a zero-overhead static entry point, seamlessly swallowing polymorphic boot payloads.
+     * 
+     * ترکیب سحرانگیز Genesis (پیدایش و آفرینش نخستین) و Morphosis (دگرپیکری زیستی-عصبی)...
+     *
+     * Awakens, synthesizes, and adapts the Nemesis Titan directly from the container's amniotic ether.
+     * Swallows arbitrary embryonic signals via variadic digestion, manifesting the living B.O.W. at zero friction.
+     *
+     * Awakens and synthesizes the Nemesis Titan directly from the container's amniotic ether.
+     * Swallows arbitrary embryonic signals via variadic digestion, manifesting the living B.O.W. at zero friction.
+     *
+     * ⚡ Polymorphic Genesis Matrix:
+     * - Parameterless: Zero-overhead fast resolution via Laravel DI container.
+     * - Regiment Seeding: Accepts a string parameter to immediately prime the operative context.
+     * - Enforcer Priming: Accepts an Enforcer/Platform to prime execution targets fluently.
+     * - IoC Factory Injection: Directly forwards contextual parameters to container overrides.
+     *
+     * @param mixed ...$args Embryonic genetic markers, regiment overrides, or IoC parameters.
+     * @return static The fully mutated, operative-aware Nemesis Titan instance.
+    */
+    public static function genmo(mixed ...$args): static
+    {
+        // Vector Alpha: Ultra-Fast Path (Zero Arguments) -> Sub-Microsecond DI Resolution
+        if (empty($args)) {
+            return app()->make(static::class);
+        }
+
+        // Vector Beta: Container Parameter Array Forwarding (Laravel 12+ IoC Binding Injection)
+        $first = $args[0];
+        if (is_array($first) && count($args) === 1) {
+            return app()->make(static::class, $first);
+        }
+
+        /** @var static $instance */
+        $instance = app()->make(static::class);
+
+        // Vector Gamma: Fluent Contextual Priming via Embryonic Signatures
+        foreach ($args as $embryo) {
+            match (true) {
+                // If a Platform enum or MultiverseEnforcer is injected, prime the enforcer trigger
+                $embryo instanceof Platform,
+                $embryo instanceof MultiverseEnforcer => $instance->primeEnforcer($embryo),
+
+                // If a string scalar is provided, immediately steer into the Target Regiment
+                is_string($embryo) && $embryo !== '' => $instance->regiment($embryo),
+
+                // Fallthrough: Ingest unknown embryonic DNA silently without breaking the pipeline
+                default => null,
+            };
+        }
+
+        return $instance;
+    }
+
+    public static function xgenmo(mixed ...$args)
+    {
+        return app()->make(self::class);
     }
 
     // =========================================================================

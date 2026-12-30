@@ -44,4 +44,44 @@ interface MultiverseEnforcer
     public function setTeam(string $regiment): static;
     public function assignTo(string $regiment): static;
 
+    /**
+     * Normalize outbound params into the platform's wire shape.
+     *
+     * This is the single normalization hook every enforcer exposes.
+     * Platform-specific transformations (keyboard shape, text metadata,
+     * strip-fields, file resolution, chat keypad typing) all live here.
+     *
+     * The method name is stable across all platforms — no more branching
+     * between `normalizeParams` and `normalizePayload` in the runtime.
+     *
+     * $methodName is OPTIONAL context (the *internal* method that is being
+     * called, e.g. 'sendMessage'). Platforms that need it (e.g. to decide
+     * whether caption-vs-text metadata is required) may use it; platforms
+     * that don't simply ignore it. The default null preserves compatibility
+     * with all params-only callers.
+     *
+     * @param array<string, mixed>  $params
+     * @param string|null           $methodName   Internal method name (context, optional)
+     * @return array<string, mixed>
+    */
+    public function normalizePayload(array $params, ?string $methodName = null): array;
+
+    /**
+     * Normalize outbound params into the platform's wire shape.
+     *
+     * This is the single normalization hook every enforcer exposes.
+     * It performs all platform-specific transformations:
+     *   • Keyboard shape translation (inline_keyboard → inline_keypad)
+     *   • Text/caption metadata (Rubika)
+     *   • Strip-fields (parse_mode, entities, …)
+     *   • File inline resolution
+     *   • Chat keypad typing
+     *
+     * The method name is stable across all platforms — no more branching
+     * between `normalizeParams` and `normalizePayload` in the runtime.
+     *
+     * @param array<string, mixed> $params
+     * @return array<string, mixed>
+     */
+
 }

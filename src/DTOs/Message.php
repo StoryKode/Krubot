@@ -53,6 +53,29 @@ class Message extends BaseMessage // we use VanGuard-Rubika Message Entity cause
      */
     public ?UniversalInboundUpdate $heart = null;
 
+	/**
+	 * دسترسی یکپارچه به فیلدهای platform-specific بدون property جداگانه.
+	 * اول از heart->essence می‌خواند (Telegram/Bale)،
+	 * بعد از effectiveData (Rubika)،
+	 * و در نهایت از خود Message DTO.
+	*/
+	public function fetch(string $key): mixed
+	{
+		// Priority 1: essence (Telegram/Bale raw payload)
+		if ($this->heart?->essence !== null) {
+			$val = $this->heart->essence->{$key} ?? null;
+			if ($val !== null) return $val;
+		}
+
+		// Priority 2: coreData (کل raw payload برای کلیدهای root-level)
+		if (!empty($this->heart?->coreData[$key])) {
+			return $this->heart->coreData[$key];
+		}
+
+		// Priority 3: خود DTO (backward compat)
+		return $this->{$key} ?? null;
+	}
+
     /**
      * ✨ THE CORONATION CYBERNETIC CEREMONY ✨
      * 
@@ -75,6 +98,15 @@ class Message extends BaseMessage // we use VanGuard-Rubika Message Entity cause
         if ($dto->webAppData !== null) {
             $this->web_app_data = $dto->webAppData;
         }
+
+		// برای Telegram callback: callback_query->data است
+		if ($this->button_id === null) {
+			$this->button_id =
+				$dto->auxData['button_id']
+				?? $dto->essence?->callback_query?->data
+				?? $dto->coreData['callback_query']['data']   // ← NEW: raw rescue
+				?? null;
+		}
 
         // ... any other properties that draw life directly from the heart ...
         
@@ -116,15 +148,23 @@ class Message extends BaseMessage // we use VanGuard-Rubika Message Entity cause
 	    }
 	    else {
 
+			// defense-in-depth از effectiveData
+			// این تضمین می‌کند حتی اگر upstream خراب باشد، Message خودش را نجات دهد.
+
+			$fallbackSenderId  = $dto->senderId  ?? data_get($dto->effectiveData, 'from.id');
+			$fallbackChatId    = $dto->chatId    ?? data_get($dto->effectiveData, 'chat.id');
+			$fallbackMessageId = $dto->messageId ?? data_get($dto->effectiveData, 'message_id');
+			$fallbackText      = $dto->text      ?? data_get($dto->effectiveData, 'text');
+
 		    // update / fallback path
 		    $newMessage = array_merge(
 		        $dto->effectiveData,
 		        [
-		            'sender_id' => $dto->senderId,
-		            'text' => $dto->text,
-		            'message_id' => $dto->messageId,
-		            'time' => $dto->timestamp,
-		        ]
+					'sender_id'  => $fallbackSenderId,
+					'text'       => $fallbackText,
+					'message_id' => $fallbackMessageId,
+					'time'       => $dto->timestamp,
+				]
 		    );
 
 		    // Propagate optional button_id if present (for action routing)
@@ -138,7 +178,7 @@ class Message extends BaseMessage // we use VanGuard-Rubika Message Entity cause
 		    $payload = [
 		        'update' => [
 		            'type' => $dto->type,
-		            'chat_id' => $dto->chatId,
+		            'chat_id' => $fallbackChatId,
 		            'new_message' => $newMessage,
 		        ],
 		        // Keep compatibility with constructor fallback read:

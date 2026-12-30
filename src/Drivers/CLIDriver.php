@@ -213,7 +213,7 @@ class CLIDriver implements MultiverseEnforcer
     // 🧠 PAYLOAD NORMALIZER (mirrors BaleDriver::normalizePayload)
     // =========================================================================
 
-    protected function normalizePayload(array $params): array
+    public function normalizePayload(array $params, ?string $methodName = null): array
     {
         // Unify 'keypad' → 'reply_markup'
         if (isset($params['keypad'])) {

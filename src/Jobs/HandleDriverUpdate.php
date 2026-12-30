@@ -53,7 +53,7 @@ class HandleDriverUpdate implements ShouldQueue
      * @param string                 $platformName The canonical platform ('telegram', ...).
      */
     public function __construct(
-        public UniversalInboundUpdate $payload,
+        public UniversalInboundUpdate $dto,
 
         // These are Crucial for routing the response back to the correct platform.
         public readonly string $operativeName,

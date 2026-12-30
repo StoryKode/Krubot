@@ -18,6 +18,10 @@ use KrubiK\Enums\Platform;
 use KrubiK\Extensions\ToxicOverlord;
 use KrubiK\Helpers\JackPoint;      // Import "JackPoint" - The Tactical EventHook System
 
+use KrubiK\Enums\Combinator;
+use KrubiK\Filters\Base\FilterAdaptor;
+use KrubiK\Filters\Core\Expressions\SuperComboCombinator;
+
 /**
  * Class Route
  *
@@ -31,26 +35,47 @@ use KrubiK\Helpers\JackPoint;      // Import "JackPoint" - The Tactical EventHoo
  * 5. Fluent Interface: Fully chainable methods.
  * 
  * @author DoKtor K.
- * @link https://StoryKo.de/Krubot Official website of engine.
- * @version Krubot: ×RC.9×
+ * @link https://StoryKo.de/Krubot Global website of Krubot ManifestorEngine.
+ * @link https://DevGX.ir/Krubot  Persian website of Krubot ManifestorEngine.
+ * @version 0.9.3-RC.9
  * @license MIT
- */
+*/
 class Route
 {
+    /**
+     * Regular expression pattern used to match dynamic and optional "Valid" route parameters.
+     * Matches patterns like {productId?} or {productId} and {_productId?}.
+     * Starts with [a-zA-Z_] to align with PHP variable naming and ignore count quantifiers like {1,4} eg, while routing via OnRegEx attribute.
+     * 
+     * @var string
+    */
+    public const PARAMS_REGEX = '/\{([a-zA-Z_][a-zA-Z0-9_]*)\??\}/'; /// old value was:: '/\{([a-zA-Z0-9_]+)\??\}/'
+
     /**
      * The matching pattern (Regex, Command, or Exact text).
     */
     public string $pattern;
 
     /**
-     * @var string The type of the route (e.g., Command, WebPage). See Krubot::RT_* constants.
+     * @var string The type of the route (e.g., Command, WebPage). See RouteMeta::TYPE_* constants.
     */
-    public ?string $type = null; // Or RT_NONE
+    public ?string $type = null; // Or RouteMeta::TYPE_NONE
 
     /**
      * The handler action (Controller array, Closure, or Invokable class string).
     */
-    public mixed $action;
+    // public mixed $action;
+
+    /**
+     * ⚡ Multi-Action Chain (§3.5)
+     *
+     * Stores handlers in registration order.
+     * processUpdateKernel() fans out to all handlers sequentially.
+     * A single-action route stores exactly one element — zero overhead.
+     *
+     * @var list<mixed>
+    */
+    protected array $actions = [];
 
     /**
      * General attributes container (recipients, custom drivers, etc.).
@@ -158,6 +183,13 @@ class Route
     */
     protected array $whenGuards = [];
 
+    /**
+     * Unique identifier for the route handler used by TitanTurbine.
+     * Saved for O(1) Bitmask compilation caching and per-update memoization.
+    */
+    public ?string $handlerId = null;
+
+    public ?RouteMeta $meta = null;
     
     // =================================================================
     // The Central nervous system and host wetware for handling injected payloads.
@@ -169,7 +201,7 @@ class Route
     
     /**
      * [🩸] WETWARE VAULT (Infected Memory Core)
-     * The host's hijacked veins. Stores all zero-day Syringe payloads.
+     * The host's hijackedEngine veins. Stores all zero-day Syringe payloads.
      * 
      * The key-value memory heap representing the host's vascular network.
      * Maps absolute crypton identifiers to their injected raw payloads.
@@ -253,13 +285,22 @@ class Route
     */
     public function name(string $name): self
     {
+        $previousName = $this->name;
         $this->name = $name;
-        $this->attributes['as'] = $name; // Sync for legacy access
+        $this->attributes['as'] = $name; // Sync for legacy access.
+
+        // Keep the embedded RouteMeta identity synchronized for modern access, if present.
+        if ($this->meta !== null) {
+            $this->meta = $this->meta->attr('name', $name);
+        }
 
         // Communicate back to the Bot/Router to index this route by name
         if ($this->nameRegistrar) {
             ($this->nameRegistrar)($name, $this);
         }
+        /*>if ($this->nameRegistrar !== null) {
+            ($this->nameRegistrar)($this, $name, $previousName);
+        }<*/
 
         return $this;
     }
@@ -269,7 +310,7 @@ class Route
     */
     public function getName(): ?string
     {
-        return $this->name;
+        return $this->name ?? ($this->meta?->options['name'] ?? null);
     }
 
     /**
@@ -278,26 +319,57 @@ class Route
     public function getPattern(): ?string
     {
         return $this->pattern;
+
+        /***
+         return $this->pattern !== ''
+            ? $this->pattern
+            : ($this->meta?->first() ?? '');
+        **/
     }
 
     /**
+     * Attach one or more semantic tags to the route and sync with RouteMeta.
+     *
      * Tag this route for later retrieval or grouping logic.
      * Usage: ->tag('admin')
     */
-    public function tag(string $tag): self
+    public function tag(string ...$tags): self
     {
-        if (!in_array($tag, $this->tags)) {
-            $this->tags[] = $tag;
+        foreach ($tags as $tag) {
+            if (!in_array($tag, $this->tags, true)) {
+                $this->tags[] = $tag;
+            }
         }
+
+        // Synchronize identity tags into RouteMeta if attached
+        if ($this->meta !== null) {
+            $this->meta = $this->meta->tag(...$tags);
+        }
+
         return $this;
     }
 
     /**
      * Check if the route has a specific tag.
+     * Determine whether the route possesses a specific tag.
     */
     public function hasTag(string $tag): bool
     {
-        return in_array($tag, $this->tags);
+        return in_array($tag, $this->tags, true) || ($this->meta?->hasTag($tag) ?? false);
+    }
+
+    /**
+     * Retrieve all tags from both the operational route and its identity metadata.
+     *
+     * @return list<string>
+     */
+    public function getTags(): array
+    {
+        if ($this->meta === null) {
+            return $this->tags;
+        }
+
+        return array_values(array_unique([...$this->tags, ...$this->meta->tags()]));
     }
 
     /**
@@ -349,10 +421,34 @@ class Route
 
     /**
      * Get the action handler.
+     *
+     * Returns the primary (first) registered action.
+     * Null when no action has been registered.
+     * Used by legacy / single-handler dispatch paths — full BC.
     */
     public function getAction(): mixed
     {
-        return $this->action;
+        return $this->actions[0] ?? null;
+    }
+    
+    /**
+     * Returns all registered actions in registration order.
+     * Used by the multi-action fan-out loop in processUpdateKernel().
+     *
+     * @return list<mixed>
+    */
+    public function getActions(): array
+    {
+        return $this->actions;
+    }
+
+    /**
+     * True when this route fans out to more than one handler.
+     * processUpdateKernel() checks this to decide between single and fan-out dispatch.
+    */
+    public function hasMultipleActions(): bool
+    {
+        return \count($this->actions) > 1;
     }
 
     /**
@@ -373,6 +469,9 @@ class Route
      * 
      * Merges global middlewares with local ones, respecting all skip logic.
      * This is the brain of the middleware resolution.
+     * 
+     * 🔥 CRITICAL METHOD FOR processUpdate v5.1
+     * Merges Global + Local middlewares correctly.
      * 
      * @param array $globalMiddlewares The list of middlewares defined globally in the Bot.
      * @return array The final ordered list of middlewares to execute.
@@ -403,28 +502,203 @@ class Route
     }
 
     /**
-     * 🔥 CRITICAL METHOD FOR processUpdate v5.1
-     * Merges Global + Local middlewares correctly.
+     * Resolve or lazily generate a deterministic/unique handler ID for this route.
+     * Ensures even anonymous Closure routes enjoy full Bitmask & Memoization acceleration.
+     *
+     * @return string
     */
-    public function getMiddlewareStack_v51(array $globalMiddlewares): array
+    public function resolveHandlerId(): string
     {
-        // 1. Process Globals
-        $globalsToRun = [];
-
-        if (!$this->skipAllGlobalMiddlewares) {
-            if (empty($this->skippedGlobalMiddlewares)) {
-                $globalsToRun = $globalMiddlewares;
-            } else {
-                foreach ($globalMiddlewares as $gm) {
-                    if (!in_array($gm, $this->skippedGlobalMiddlewares)) {
-                        $globalsToRun[] = $gm;
-                    }
-                }
-            }
+        if ($this->handlerId !== null && $this->handlerId !== '') {
+            return $this->handlerId;
         }
 
-        // 2. Merge: Global (Outer) -> Local (Inner)
-        return array_merge($globalsToRun, $this->middlewares);
+        if (is_string($this->action) && $this->action !== '') {
+            return $this->handlerId = $this->action;
+        }
+
+        if (is_array($this->action) && isset($this->action[0], $this->action[1])) {
+            $class = is_object($this->action[0]) ? get_class($this->action[0]) : (string) $this->action[0];
+            return $this->handlerId = $class . '::' . $this->action[1];
+        }
+
+        if (\count($this->actions) > 1) {
+            return $this->handlerId = 'route_fan_' . spl_object_id($this);
+        }
+
+        if ($this->action instanceof \Closure || is_object($this->action)) {
+            return $this->handlerId = 'route_obj_' . spl_object_id($this->action) . '_' . spl_object_id($this);
+        }
+
+        return $this->handlerId = 'route_' . spl_object_id($this);
+    }
+    
+    /**
+     * Attach and synchronize a RouteMeta descriptor with this Route instance.
+     * Set/clear metadata of this route.
+    */
+    public function setMetaData(RouteMeta $meta): self
+    {
+
+        // 1. Bi-directional synchronization of identity fields (Tags & Name)
+        if (!empty($this->tags)) {
+            $meta = $meta->tag(...$this->tags);
+        }
+        if (!empty($meta->options['tags'])) {
+            $this->tags = array_values(array_unique([...$this->tags, ...$meta->options['tags']]));
+        }
+
+        if ($this->name !== null && empty($meta->options['name'])) {
+            $meta = $meta->attr('name', $this->name);
+        } elseif ($this->name === null && !empty($meta->options['name'])) {
+            $this->name = (string) $meta->options['name'];
+        }
+
+        // 2. Synchronize route type/kind and fallback primary pattern without breaking existing state
+        if ($this->type === null || $this->type === '') {
+            $this->type = $meta->kind;
+        }
+        if ($this->pattern === '' && $meta->isNotEmpty()) {
+            $this->pattern = (string) $meta->first();
+            $this->extractPathParameters();
+        }
+
+        $this->meta = $meta;
+
+        // 3. Return TheInstance for fluent chaining
+        return $this;
+    }
+
+    /**
+     * Retrieve the current route metadata.
+     * Retrieve the attached RouteMeta instance, if any.
+     * 
+     * @return RouteMeta|null
+    */
+    public function getMetaData(): ?RouteMeta
+    {
+        return $this->meta;
+    }
+
+    /**
+     * Clear/Reset the route metadata.
+     * Detach the current RouteMeta descriptor from this route.
+     * 
+     * @return self
+    */
+    public function clearMetaData(): self
+    {
+        $this->meta = null;
+        return $this;
+    }
+
+    /**
+     * Fluent jQuery-style getter/setter for the RouteMeta descriptor.
+     * jQuery-style fluent overloaded method to easy-manage the route metadata.
+     * 
+     * - $route->meta()           => returns ?RouteMeta
+     * - $route->meta($newMeta)   => hydrates & synchronizes RouteMeta, returns $this
+     *
+     * - func_num_args() === 0 => Returns current RouteMeta|null
+     * - $newMeta === null     => Clears metadata and returns $this
+     * - otherwise             => Updates metadata and returns $this
+     * 
+     * @param RouteMeta|null ...$args
+     * @return Route|RouteMeta|null
+    */
+    public function meta(?RouteMeta $newMeta = null): Route|RouteMeta|null
+    {
+        // Equivalent to jQuery style: getter when no arguments passed (or explicit check via func_num_args)
+        if (func_num_args() === 0) {
+            return $this->getMetaData();
+        }
+
+        if ($newMeta === null) {
+            return $this->clearMetaData();
+        }
+
+        return $this->setMetaData($newMeta);
+    }
+
+    /**
+     * ⚡ Fluent Action Manager — upgraded for Mlti-action chains.
+     *
+     * action(): ?callable             -> Get current
+     * action(null): static            -> Erase
+     * action(callable): static        -> Set
+     *
+     * action()          → returns current handler(s):
+     *                       null          when chain is empty
+     *                       mixed         when exactly one handler registered
+     *                       list<mixed>   when multiple handlers registered
+     * action(null)      → clears entire chain, returns $this
+     * action($handler)  → sets / replaces the primary action, returns $this
+     *
+     * Full BC: a route with one action returns that single handler from getAction(),
+     * not a wrapped array — existing consumers are unaffected.
+    */
+    public function action(mixed $handler = null): static|callable|array|null
+    {
+        // 1. Getter Mode
+        if (func_num_args() === 0) {
+            return match (count($this->actions)) {
+                0       => null,
+                1       => $this->actions[0],
+                default => $this->actions
+            };
+        }
+
+        // 2. Erase Mode
+        if ($handler === null) {
+            $this->actions   = [];
+            $this->handlerId = null;
+            return $this;
+        }
+
+        // 3. Setter Mode (Supports string 'Controller@method', Closures, arrays)
+        // replaces primary, preserves the rest of chain.
+        //
+        // BC: calling ->action($h) on a fresh route sets the primary.
+        // Calling it again on a multi-action route replaces index 0 only.
+        if (empty($this->actions)) {
+            $this->actions[] = $handler;
+        } else {
+            $this->actions[0] = $handler; // replace primary, keep tail
+        }
+
+        // invalidate compiled plan
+        // Reset cached handlerId whenever action changes to force re-compilation
+        $this->handlerId = null;
+        return $this;
+    }
+
+    /**
+     * ⚡ Append an additional handler to the multi-action fan-out chain.
+     * In dispatch / ActionArmory launch path — execute all actions in registration order.
+     * (same semantics as multiple listeners on one event, but it is still a single Route object)
+     *
+     * Usage:
+     *   $route->action(PromoteUserHandlerA::class)
+     *         ->appendAction(PromoteUserHandlerB::class)
+     *         ->appendAction([PromoteHandler::class, 'userPromote']);
+     * 
+     *
+     * Semantics: each handler fires in registration order against the same
+     * Message / InvocationContext. Analogous to multiple listeners on one
+     * event, but zero event-bus overhead — the Route IS the knowledge-base.
+     *
+     * §4: if any handler returns a Result::err() or false the chain stops.
+     *
+     * @param  mixed  $handler  Closure | [Class, 'method'] | 'Class@method' | invokable FQCN
+    */
+    public function appendAction(mixed $handler): static
+    {
+        if ($handler === null) {
+            return $this;
+        }
+        $this->actions[] = $handler;
+        $this->handlerId = null;
+        return $this;
     }
 
     /**
@@ -436,7 +710,8 @@ class Route
     {
         // This regex is greedy and finds all occurrences of {param} or {param?}.
         // It correctly handles alphanumeric and underscore characters in parameter names.
-        preg_match_all('/\{([a-zA-Z0-9_]+)\??\}/', $this->pattern, $matches);
+        // PlusPlaceholder names Must start with a letter or underscore;
+        preg_match_all(self::PARAMS_REGEX, $this->pattern, $matches);
         
         if (!empty($matches[1])) {
             $this->pathParameters = $matches[1];
@@ -445,52 +720,58 @@ class Route
 
     /**
      * Restrict this route to specific platforms.
+     * Restrict route execution to specific platforms (or '*' for all platforms).
+     *
      * If this method is never called, the route is available on all platforms.
      *
      * Supports chaining: ->platforms('telegram')->platforms('bale') // Bug: '*' makes him forget his prev-memory
      * Supports arrays: ->platforms(['telegram', 'bale'])
      *
-     * @param string|Platform|array<int, string|Platform> $platforms A single platform name or an array of platform names.
+     * @param string|Platform|list<string|Platform> ...$platforms A single platform name or a spread or an array of platform names.
      * @return self
     */
-    public function platforms(string|array|Platform $platforms): self
+    public function platforms(string|Platform|array ...$platforms): self
     {
+        // Normalize every item into its canonical string value.
+        $flattened = [];
+        array_walk_recursive($platforms, static function (mixed $item) use (&$flattened): void {
+            $flattened[] = $item;
+        });
 
-        // 1. Ensure the input is an array for consistent processing.
-        $rawPlatforms = is_array($platforms) ? $platforms : [$platforms];
+        $normalized = [];
 
-        // 2. Normalize every item into its canonical string value.
-        $normalizedPlatforms = [];
-        foreach ($rawPlatforms as $platform) {
-            // Thanks to the Stringable interface on the Platform enum,
-            // we can cast both strings and Platform objects to a string uniformly.
-            // We also enforce lowercase for canonical storage.
-            if (is_string($platform) || $platform instanceof \Stringable) {
+        // Thanks to the Stringable interface on the Platform enum,
+        // we can cast both strings and Platform objects to a string uniformly.
+        // We also enforce lowercase for canonical storage.
+        foreach ($flattened as $platform) {
+            $val = $platform instanceof Platform
+                ? strtolower($platform->value)
+                : strtolower(trim((string) $platform));
 
-                $platformStr = strtolower((string) $platform);
-
-                // Wild-card Support
-                if($platformStr === '*') {
-                    $this->platforms = [];
-                    return $this;
+            // Wild-card Support
+            // Wildcard '*' clears all platform restrictions (allow all)
+            if ($val === '*') {
+                $this->platforms = [];
+                if ($this->meta !== null) {
+                    $this->meta = $this->meta->withoutAttr('platforms');
                 }
-
-                $normalizedPlatforms[] = $platformStr;
+                return $this;
             }
-            // Note: We silently ignore any invalid types passed in the array.
+
+            if ($val !== '') {
+                $normalized[] = $val;
+                // Note: We silently ignore any invalid types passed in the array.
+            }
         }
 
-        // 3. Merge new platforms with existing ones and ensure absolute uniqueness.
-        if (!empty($normalizedPlatforms)) {
-            $this->platforms = array_values(array_unique([...$this->platforms, ...$normalizedPlatforms]));
-        }
-
-        $newPlatforms = is_array($platforms) ? $platforms : [$platforms];
-        
         // Merge new platforms with existing ones and ensure absolute uniqueness.
-        // Using the spread operator is modern, clean, and fast.
-        $this->platforms = array_values(array_unique([...$this->platforms, ...$newPlatforms]));
-        
+        // Using the spread operator is modern, clean, and fast way in PHP 8.2+
+        $this->platforms = array_values(array_unique([...$this->platforms, ...$normalized]));
+
+        if ($this->meta !== null) {
+            $this->meta = $this->meta->platforms(...$this->platforms);
+        }
+
         return $this;
     }
 
@@ -515,13 +796,13 @@ class Route
     public function isAllowedOn(string $platform): bool
     {
         // The Covenant: An empty `platforms` array means NO restrictions. The route is universal.
-        if (empty($this->platforms)) {
+        if (empty($this->platforms) || $platform === null || $platform === '') {
             return true;
         }
 
         // Otherwise, the platform must explicitly be in the allowed list.
         // `in_array` is highly optimized for this exact use case.
-        return in_array($platform, $this->platforms, true);
+        return in_array(strtolower($platform), $this->platforms, true);
     }
 
     /**
@@ -546,6 +827,24 @@ class Route
     public function getAccessPolicy(): string
     {
         return $this->accessPolicy;
+    }
+    
+    /**
+     * Register a runtime execution guard (fluent single-guard alias for guards()).
+     * Evaluated dynamically on every incoming update/request at runtime before route execution to allow it or disallow.
+     *
+     * @param callable|string $guard
+    */
+    public function whenGuard(callable|string $guard): self
+    {
+        $this->whenGuards[] = $guard;
+        return $this;
+    }
+
+    public function stateGuard(callable|string $guard): self
+    {
+        $this->whenGuards[] = $guard;
+        return $this;
     }
 
     /**
@@ -597,6 +896,94 @@ class Route
      * @var list<string>
     */
     public array $adminIds = [];
+
+    /**
+     *    * ⚡ RC.9: AND-chain of compiled EmFilter instances.
+     *    * Populated once in integrateNexus() at boot time — never in the hot path.
+     *    *
+     *    * Merge order: class-level EmFilters first (fast-fail for entire Nexus),
+     *    * method-level EmFilters after (per-route refinement).
+     *    *
+     *    * The dispatch loop calls EpicEngine::runEmFilters($route, $message)
+     *    * which evaluates this AND-chain before touching middleware or the handler.
+     *
+     * معنا:
+     *   class-level EmFilters (prepend) + method-level EmFilters
+     *   همه به صورت AND در dispatch loop اجرا می‌شوند.
+     *
+     *   هر false → این Route pass نشد → EpicEngine Route بعدی را امتحان می‌کند
+     *   (OR behavior بین Routes حفظ می‌شود چون هر Attribute = Route جداست)
+     *
+     * Populate: فقط یک بار در integrateNexus() — boot time.
+     * Read:     در هر processUpdateKernel() که این Route candidate است.
+     *
+     *
+     * ⚡ AND chain of #[EmFilter(...)] attributes compile-شده.
+     * @var list<\KrubiK\Filters\Base\FilterAdaptor>
+    */
+    public array $enchasedEmFilters = [];
+
+    /**
+     * Attach one or more TitanFilters fluently.
+     * Accepts compiled FilterAdaptor instances, raw Closures, callables, or filter arrays.
+     * 
+     * Multiple filters are combined by Combinator::default() (currently OR).
+     * Explicit F::and(...) / F::or(...) / leading Combinator overrides the default.
+     *
+     * Multiple descriptors → SuperComboCombinator::compile() با Combinator::default() (OR)
+     * Leading Combinator / '&' / '|' / '~' → override
+     * String descriptors → ActionArmory از طریق normalize_filter
+     *
+     * Ultra-DX, Zero-overhead integration leveraging TitanFilters.
+     *
+     * @param mixed ...$filters
+     * @return static
+    */
+    public function addFilter(mixed ...$filters): static
+    {
+        // با استفاده از spread operator پارامترها را مرج می‌کنیم. 
+        // موتور توربین (SuperComboCombinator) در EpicEngine هنگام کامپایل،
+        // دقیقاً همین آرایه را decipher کرده و به بهینه‌ترین شکل اجرا می‌کند.
+        if ($filters === []) {
+            return $this;
+        }
+
+        // Unwrap single list-array argument if passed as addFilter([$f1, $f2])
+        // اگر آرایه تک بعدی پاس داده شده بود (مثلا addFilter([FilterA::class, FilterB::class]))
+        if (count($filters) === 1 && is_array($filters[0]) && array_is_list($filters[0])) {
+            // SuperComboCombinator allows raw closures / callables / class-strings via the same pipeline
+            $filters = $filters[0];
+        }
+
+        // تک فیلتر آماده → مستقیم اضافه
+        if (count($filters) === 1 && $filters[0] instanceof FilterAdaptor) {
+            $this->enchasedEmFilters[] = $filters[0];
+            $this->handlerId = null;
+            return $this;
+        }
+
+        // TitanFilter داخل SuperCombo از طریق normalize_filter فعال می‌شود
+        $compiled = SuperComboCombinator::compile(           // چند فیلتر / SpecialCombo / string / Closure → موتور اسمبلی
+            array_values($filters),
+            Combinator::default(),   // currently Any / OR
+            null                     // contextClass for fluent dotResolving که در runtime معمولاً null است
+        );
+
+        $this->enchasedEmFilters[] = $compiled;
+
+        // اگر قبلاً handlerId کامپایل شده بود، آن را invalidate می‌کنیم
+        // تا در اولین dispatch بعدی، TitanTurbine دوباره پلن را بسازد
+        //
+        // Invalidate cached handlerId so next dispatch recompiles if needed
+        $this->handlerId = null;     // invalidate برای re-compile lazy در dispatch    
+
+        return $this;
+    }
+
+    public function supports(mixed ...$filters): static
+    {
+        return $this->addFilter(...$filters);
+    }
 
     /**
      * 💀 WETWARE CHASSIS : BLACK ICE PROTOCOL 💀
@@ -831,7 +1218,7 @@ class Route
         // Fast-exit: no plugin data on this route at all.
         // The allPluginData() call returns an already-computed array ref — O(1).
         $exploitsVault = $route->deployedExploits();
-        if (empty($vault)) {
+        if (empty($exploitsVault)) {
             return true;// zero overhead
         }
 
@@ -888,7 +1275,7 @@ class Route
         $route ??= $this;
 
         $exploitsVault = $route->deployedExploits();
-        if (empty($vault)) {
+        if (empty($exploitsVault)) {
             return [];// zero overhead
         }
 
@@ -921,5 +1308,101 @@ class Route
             []
         );
        */
+    }
+
+    // =========================================================================
+    // PIPELINING & CONDITIONAL EXECUTION (when, unless, pipe, tap)
+    // =========================================================================
+
+    /**
+     * Fluent conditional branch execution.
+     * 
+     * Tap into the route instance conditionally if the given condition evaluates to true.
+     * Ultra-ergonomic build-time orchestrator separating route definition from runtime guards.
+     * Supports both boolean values and lazy Closure evaluation: fn(Route $route): bool.
+     *
+     * Apply the callback to configure the route instance if the given condition evaluates to true.
+     * Distinct semantic naming to isolate build-time fluent mutation from runtime execution gates.
+     * Supports both boolean values and lazy Closure evaluation: fn(Route $route): bool.
+     *
+     * @param (callable(self): bool)|bool|mixed $condition
+     * @param callable(self, mixed): (self|void|mixed) $callback
+     * @param (callable(self, mixed): (self|void|mixed))|null $default
+    */
+    public function tapWhen(mixed $condition, callable $callback, ?callable $default = null): self
+    {
+        $value = $condition instanceof Closure ? $condition($this) : $condition;
+
+        if ($value) {
+            $result = $callback($this, $value);
+            return $result instanceof self ? $result : $this;
+        }
+
+        if ($default !== null) {
+            $result = $default($this, $value);
+            return $result instanceof self ? $result : $this;
+        }
+
+        return $this;
+    }
+
+    /**
+     * Inverse conditional execution.
+     *
+     * Tap into the route instance conditionally if the given condition evaluates to false.
+     * Properly resolves Closure conditions before negation (eliminates Closure truthiness trap).
+     * 
+     * Apply the callback to configure the route instance if the given condition evaluates to false.
+     * Distinct semantic naming to isolate build-time fluent mutation from runtime execution gates.
+     * Properly resolves Closure conditions before negation (eliminates Closure truthiness trap).
+     *
+     * @param (callable(self): bool)|bool|mixed $condition
+     * @param callable(self, mixed): (self|void|mixed) $callback
+     * @param (callable(self, mixed): (self|void|mixed))|null $default
+    */
+    public function tapUnless(mixed $condition, callable $callback, ?callable $default = null): self
+    {
+        $value = $condition instanceof Closure ? $condition($this) : $condition;
+
+        if (!$value) {
+            $result = $callback($this, $value);
+            return $result instanceof self ? $result : $this;
+        }
+
+        if ($default !== null) {
+            $result = $default($this, $value);
+            return $result instanceof self ? $result : $this;
+        }
+
+        return $this;
+    }
+
+    /**
+     * Tap inspection helper without mutating pipeline state.
+     *
+     * Tap into the route instance at a specific point in the fluent chain
+     * for side-effects (logging, telemetry, assertions) without breaking chaining.
+     *
+     * @param callable(self): void $callback
+    */
+    public function tap(callable $callback): self
+    {
+        $callback($this);
+        return $this;
+    }
+
+    /**
+     * Pipes descriptor through an arbitrary transformer.
+     *
+     * Pass the route instance through an invokable pipe or transformer callback.
+     * If the transformer returns void/null, the current Route instance is preserved.
+     *
+     * @template TPipeReturn
+     * @param callable(self): TPipeReturn $pipe
+     * @return TPipeReturn|self
+    */
+    public function pipe(callable $pipe): mixed
+    {
+        return $pipe($this) ?? $this;
     }
 }

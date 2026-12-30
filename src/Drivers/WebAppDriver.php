@@ -777,7 +777,7 @@ final class WebAppDriver implements MultiverseEnforcer
     // 🧠 PAYLOAD NORMALIZER (identical contract to BaleDriver)
     // =========================================================================
 
-    protected function normalizePayload(array $params): array
+    public function normalizePayload(array $params, ?string $methodName = null): array
     {
         if (isset($params['keypad'])) {
             $params['reply_markup'] = $params['keypad'];

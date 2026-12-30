@@ -129,8 +129,9 @@ trait CanSendFluentMessages
     */
     public function reply(string|RichMan $text): static
     {
+        $this->message($text);
+
         if (!$this->chatId()) {
-            $this->message($text);
             return $this;
         }
         
@@ -417,7 +418,7 @@ trait CanSendFluentMessages
     {
         // 1. Resolve Target Chat ID
         // اولویت: آرگومان متد -> پراپرتی کلاس (کانتکست ربات) -> پراپرتی بیلدر قدیمی
-        $targetChatId = $chatId ?? ($this->chat_id ?? null); 
+        $targetChatId = $chatId ?? ($this->chatId ?? null); 
         if (!$targetChatId) {
             $targetChatId = $this->builder_chat_id ?? null;
         }
@@ -470,6 +471,8 @@ trait CanSendFluentMessages
             // ================================================================
 
             $richContent = $this->resolveRichContent($this->fText);
+
+            // dd([$this->cleanText()]);
 
             if ($richContent instanceof RichMan) {
 
@@ -945,7 +948,7 @@ trait CanSendFluentMessages
     */
     protected function resolveChatId(?string $chatId): string
     {
-        $id = $chatId ?? ($this->chat_id ?? null);
+        $id = $chatId ?? ($this->chatId ?? null);
         if (!$id) {
              $id = $this->builder_chat_id ?? null;
         }

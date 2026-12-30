@@ -2,7 +2,7 @@
 
 namespace KrubiK\WebApps;
 /*
-| Krubot BotEngine: The Architect's Lexicon [×vRC.8×] 🚀📜
+| Krubot BotEngine: The Architect's Lexicon [×vRC.9×] 🚀📜
 |--------------------------------------------------------------------------
 | This is **a Playground For Mastery**, a laboratory of ***Software Dev Artistry***;
 | not a weapon for production's final battles.
@@ -15,6 +15,7 @@ namespace KrubiK\WebApps;
 
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Contracts\Foundation\Application;
 
 use KrubiK\Enums\Platform;
 use KrubiK\WebApps\DTOs\WebAppInitData; /// KrubiK\WebApps\DTVOs\WebAppInitData;
@@ -31,9 +32,15 @@ use InvalidArgumentException;
  * It acts as the gatekeeper, prioritizing cryptographic proofs from external platforms
  * (MiniApps) over internal web sessions, enforcing context isolation.
  * 
+ * @narrative-identity  Sir Julian Axiom Sterling
+ * @narrative-origin    The United Kingdom 🇬🇧
+ * @narrative-gender    Yang ♂️
+ * @ethos               "A gentleman is never rude, except on purpose." — Christopher Hitchens
+ *
  * @author DoKtor K.
- * @link https://StoryKo.de/Krubot Official website of engine.
- * @version Krubot: ×RC.8×
+ * @link https://StoryKo.de/Krubot Global website of Krubot ManifestorEngine.
+ * @link https://DevGX.ir/Krubot  Persian website of Krubot ManifestorEngine.
+ * @version 0.9.3-RC.9
  * @license MIT
 */
 final class AxiomCore
@@ -175,5 +182,67 @@ final class AxiomCore
         // We call the new, expressive getter method which returns a Carbon instance.
         // To make this time comparison logic, Extremely Clean and Readable.
         return $initData->getAuthDate()->addSeconds($ttl)->isFuture();
+    }
+
+    /**
+     * Authoritative Sovereign Directive & Zero-Friction Macro Implantation:
+     * Mounts an ultra-low-latency, zero-overhead cryptographic bridge directly 
+     * into Laravel's HTTP carriage, governing the `UniversalIdentity` (The Soul Stone).
+     * 
+     * Register The Identity Gateway :: Attach or Retrieve the Universal Identity Card via Symfony ParameterBag.
+     * Archetype: The Conduit [Class-1 Authorized Arbiter :: Citadel Cyber-Command]
+    */
+    public static function pinpointBiometricPass(?Application $app = null)
+    {
+        /**
+         *
+         * A Hyper-DX Request macro providing a unified, context-aware API to bind and extract 
+         * the `UniversalIdentity` (The Soul Stone) within the current request lifecycle.
+         * 
+         * It operates via a polymorphic, jQuery-like dual-mode mechanism:
+         * 1. Setter Mode (Write): Injects the resolved identity into the request's internal attribute bag.
+         * 2. Getter Mode (Read): Retrieves the bound identity, seamlessly falling back to a 
+         *    contextual guest state if the WebApp ecosystem is active.
+         *
+         * @param UniversalIdentity|null $identity Optional. Pass to set the identity (Setter Mode). Omit to retrieve (Getter Mode).
+         * @return UniversalIdentity|bool Returns the Identity/Null in Getter Mode, or a boolean representing success state in Setter Mode.
+        */
+        Request::macro('identityCard', static function (?UniversalIdentity $identity = null): bool|UniversalIdentity|null {
+
+            /**
+             * @var \Illuminate\Http\Request $this
+             * Binds to the current Illuminate Request instance operating within the Axiom Orchestrator.
+             */
+            $identityKey = 'krubik.axiom.identity';
+            $webappsEnabled = config('krubot.webapps.enabled', true);
+
+            // [Setter Mode] Triggered strictly when an argument is explicitly provided.
+            // We use func_num_args() to differentiate between passing `null` explicitly vs. not passing anything.
+            if(func_num_args() > 0) {
+
+                // Gatekeeper Check: Abort the injection if the WebApp ecosystem is 
+                // turned off at the global configuration level.
+                if(!$webappsEnabled)
+                    return false;
+
+                /// if ($this->attributes->has($identityKey) && $this->attributes->get($identityKey) === $identity)
+                ///            return false;
+                
+                // Persist the resolved UniversalIdentity into the request-scoped attribute bag,
+                // a Symfony ParameterBag-backed storage layer, so every downstream layer reads
+                // From One canonical, request-local authoritative identity snapshot.
+                $this->attributes->set($identityKey, $identity);
+                return true;
+            }
+
+            // [Getter Mode] Extract the bound identity from the internal attributes.
+            // If no identity was resolved (e.g., first access), we forge a transient Guest entity.
+            // Notice: If webapps are disabled, it strictly returns `null` instead of a Guest, 
+            // preventing unauthorized contextual leaks.
+            return $this->attributes->get($identityKey,
+                $webappsEnabled ? UniversalIdentity::guest() : null
+            );
+
+        });
     }
 }

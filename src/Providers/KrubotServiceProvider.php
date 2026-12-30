@@ -129,58 +129,7 @@ class KrubotServiceProvider extends ServiceProvider implements DeferrableProvide
 
         $this->transportKrubot(); // Welcome to the Client-Realm, Warlord!
 
-        /**
-         * Register The Identity Gateway :: Attach or Retrieve the Universal Identity Card via Symfony ParameterBag.
-         * Archetype: The Conduit (State Mutator & Accessor)
-         *
-         * A Hyper-DX Request macro providing a unified, context-aware API to bind and extract 
-         * the `UniversalIdentity` (The Soul Stone) within the current request lifecycle.
-         * 
-         * It operates via a polymorphic, jQuery-like dual-mode mechanism:
-         * 1. Setter Mode (Write): Injects the resolved identity into the request's internal attribute bag.
-         * 2. Getter Mode (Read): Retrieves the bound identity, seamlessly falling back to a 
-         *    contextual guest state if the WebApp ecosystem is active.
-         *
-         * @param UniversalIdentity|null $identity Optional. Pass to set the identity (Setter Mode). Omit to retrieve (Getter Mode).
-         * @return UniversalIdentity|bool Returns the Identity/Null in Getter Mode, or a boolean representing success state in Setter Mode.
-        */
-        Request::macro('identityCard', function (?UniversalIdentity $identity = null): bool|UniversalIdentity|null {
-
-                /**
-                 * @var \Illuminate\Http\Request $this
-                 * Binds to the current Illuminate Request instance operating within the Axiom Orchestrator.
-                 */
-                $identityKey = 'krubik.axiom.identity';
-                $webappsEnabled = config('krubot.webapps.enabled', true);
-
-                // [Setter Mode] Triggered strictly when an argument is explicitly provided.
-                // We use func_num_args() to differentiate between passing `null` explicitly vs. not passing anything.
-                if(func_num_args() > 0) {
-
-                    // Gatekeeper Check: Abort the injection if the WebApp ecosystem is 
-                    // turned off at the global configuration level.
-                    if(!$webappsEnabled)
-                        return false;
-
-                    /// if ($this->attributes->has($identityKey) && $this->attributes->get($identityKey) === $identity)
-                    ///            return false;
-                    
-                    // Persist the resolved UniversalIdentity into the request-scoped attribute bag,
-                    // a Symfony ParameterBag-backed storage layer, so every downstream layer reads
-                    // From One canonical, request-local authoritative identity snapshot.
-                    $this->attributes->set($identityKey, $identity);
-                    return true;
-                }
-
-                // [Getter Mode] Extract the bound identity from the internal attributes.
-                // If no identity was resolved (e.g., first access), we forge a transient Guest entity.
-                // Notice: If webapps are disabled, it strictly returns `null` instead of a Guest, 
-                // preventing unauthorized contextual leaks.
-                return $this->attributes->get($identityKey,
-                    $webappsEnabled ? UniversalIdentity::guest() : null
-                );
-
-            });
+        AxiomCore::pinpointBiometricPass(); /// bootOnSP();
     }
 
     /**

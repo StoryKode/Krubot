@@ -41,22 +41,24 @@ use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Support\Traits\Macroable;
 use Illuminate\Support\Facades\App;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\Validator;
 use Illuminate\Pipeline\Pipeline;
 use Illuminate\Support\Str;
 use Illuminate\Contracts\Support\Arrayable;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use KrubiK\Middlewares\ConversationMiddleware; // Inject Conversations ⚡
 use KrubiK\WarLording\CommandOutcomeShifter;   // Pairs with `ResultWrapper`
-use KrubiK\Routing\Route; // Import Route Class ⚡
+use KrubiK\Routing\{
+    Route,          // Import Route Class ⚡
+    RouteMeta       // Import the Route MetaData
+};
 use KrubiK\Drivers\Contracts\MultiverseEnforcer;
 use KrubiK\Jobs\HandleDriverUpdate;
 use KrubiK\DTOs\UniversalInboundUpdate;
-use KrubiK\Arcane\Update; // Update-Marker to be catched in Receive(Singal::***)
 use KrubiK\Render\RichMan;
 use KrubiK\Render\RenderAura;
 use ReflectionClass;
 use ReflectionMethod;
-use ReflectionFunction;
 use ReflectionNamedType;
 use ReflectionUnionType;
 use RuntimeException;
@@ -74,11 +76,15 @@ use KrubiK\Facades\Opcache;   // ✨ OpCaching came into the game ✨
 
 use KrubiK\Enums\Platform;
 use KrubiK\Enums\Signal;
+use KrubiK\Enums\Combinator;
 use KrubiK\Attributes\RuleSet; // others delegated to EpicEngine
 
 use KrubiK\Routing\EpicEngine as XRouteR;
+use KrubiK\Invocation\ApexActionAlchemistEngine as AAA_Engine;
+use KrubiK\Conversations\Forminator;
 use KrubiK\Arcane\{
     InteractsWithContext, // ⚡ Import Context
+    InteractsWithStorage,
     InteractsWithApi,
     HasWebInterface,
     VanguardBuilder,
@@ -92,10 +98,12 @@ use KrubiK\Arcane\{
     CanPin,
     CanManageChats,
     CanManageMembers,
-    CanInitConversations,
     CanPlayDiceGames,
     PHPRBK_Methods
 };
+
+use KrubiK\Filters\Base\FilterAdaptor;
+use KrubiK\Filters\Core\Expressions\SuperComboCombinator;
 
 use ReturnTypeWillChange;
 
@@ -106,11 +114,17 @@ use ReturnTypeWillChange;
  * But It acts as a router and a proxy, delegating all platform
  * interactions to the appropriate driver.
  * 
+ * @narrative-identity  #[WarLord] Krubot Krubikiyan
+ * @narrative-origin    u/k ???
+ * @narrative-gender    Yang ♂️
+ * @ethos               “Command is lonely, and it belongs to one.” ✅️
+ * 
  * @author DoKtor K.
- * @link https://StoryKo.de/Krubot Official website of engine.
- * @version self: ×RC.9×
- * @music https://soundcloud.com/boombastixmusic/infected-mushroom-cities-of-the-future-boombastix-spiderage-remix-extended 🎧
+ * @link https://StoryKo.de/Krubot Global website of Krubot ManifestorEngine.
+ * @link https://DevGX.ir/Krubot  Persian website of Krubot ManifestorEngine.
+ * @version 0.9.3-RC.9
  * @license MIT
+ * @music https://soundcloud.com/boombastixmusic/infected-mushroom-cities-of-the-future-boombastix-spiderage-remix-extended 🎧
 */
 class Krubot implements Countable // ⚡️✅️⚡️
 {
@@ -120,6 +134,7 @@ class Krubot implements Countable // ⚡️✅️⚡️
 
     use
     XRouteR,
+    AAA_Engine,      // \KrubiK\Invocation\ApexActionAlchemistEngine
     HasWebInterface, // Empower Krubot to response & handle Mini-Apps / Web-Apps / Websites
     VanguardBuilder,
     InteractsWithApi,
@@ -129,9 +144,10 @@ class Krubot implements Countable // ⚡️✅️⚡️
     HasKeyboards,
     CanManageChats,
     CanManageMembers,
-    CanInitConversations,
+    Forminator,
     CanSendFluentMessages,
     InteractsWithContext,
+    InteractsWithStorage,
     CanPlayDiceGames,
     PHPRBK_Methods,
     CanPin,
@@ -151,13 +167,13 @@ class Krubot implements Countable // ⚡️✅️⚡️
     protected array $typeFallbackHandlers = [];
 
     /**
-     * @var array<string, array<int, callable|array>> A temporary registry during nexus integration.
+     * @var array<string, array<int, callable|array>> As temporary registry during nexus integration.
      * e.g., ['video' => [10 => handlerA, 0 => handlerB]]
     */
     protected array $fallbackRegistry = [];
     
     // Routing signal types
-    protected const RT_ACTION     = 'action';
+    /***protected const RT_ACTION     = 'action';
     protected const RT_TEXT       = 'text';
     protected const RT_REGEX      = 'regex';
     protected const RT_COMMAND    = 'cmd';
@@ -169,7 +185,7 @@ class Krubot implements Countable // ⚡️✅️⚡️
     protected const RT_WEB_PAGE   = 'web_page';   // ✨ NEW
     protected const RT_WEB_ACTION = 'web_action'; // ✨ NEW
 
-    protected const RT_NONE    = 'none';
+    protected const RT_NONE    = 'none';***/
 
     // The constants RT_WEB_APP_DATA is now deprecated and removed
     // as its logic has been unified into the system differently. (Merged into RT_WEB_ACTION)
@@ -258,7 +274,9 @@ class Krubot implements Countable // ⚡️✅️⚡️
     // Properties for Krubot's core fluent builder
     protected string|RichMan|null $text = null;
     protected ?string $chatId = null;
+    protected ?string $userId = null;
     protected ?string $replyToMessageId = null;
+    protected ?string $builder_chat_id = null; // BC Patch
 
     /**
      * ⚙️ THE MISSING LINK: Configuration Repository
@@ -554,6 +572,11 @@ class Krubot implements Countable // ⚡️✅️⚡️
             }*/
         }
 
+        // Throwing a RuntimeException with descriptive context
+        throw new RuntimeException(
+            sprintf('Method %s does not exist or reachable on Krubot', $method)
+        );
+
         // =====================================================================
         // PRIORITY 3: DEFAULT DELEGATION (Standard Operating Procedure)
         // =====================================================================
@@ -695,7 +718,7 @@ class Krubot implements Countable // ⚡️✅️⚡️
      * @param string $directory The absolute path to the directory containing Nexus classes.
      * @return int The total number of Nexuses that were successfully discovered and integrated.
     */
-    public function discoverAndIntegrateNexuses(string $directory): int
+    public function discoverAndIntegrateNexuses(string $directory, bool $isSingleNexus = true): int
     {
         // 1. Pre-flight Check: Ensure the target directory is valid and accessible.
         if (!is_dir($directory)) {
@@ -799,7 +822,7 @@ class Krubot implements Countable // ⚡️✅️⚡️
                 // If both checks pass, we call the core integration logic.
                 // The `integrateNexus` method should handle the reflection and registration.
                 // Note!: The `integrateNexus` method now handles duplicate prevention itself.
-                $this->integrateNexus($className, false);
+                $this->integrateNexus($className, false); /// $isSingleNexus
                 
                 // Increment the counter for the final report.
                 $integratedCount++;
@@ -807,7 +830,7 @@ class Krubot implements Countable // ⚡️✅️⚡️
         }
 
         // After all nexuses have been scanned, resolve the priorities for each types.
-        $this->prioritizeFallbacks();
+        $this->finalizeRouting();
 
         // 🔥 EVENT: discovery.completed — full report of what was loaded.
         JackPoint::fire('discovery.completed', $integratedCount, $directory, $this);
@@ -937,17 +960,24 @@ class Krubot implements Countable // ⚡️✅️⚡️
         try {
             $reflection = new ReflectionClass($nexusClassName);
 
-            $methodName = 'synapses';
+            /**
+             * Optimized method resolution using a static cache and efficient iteration.
+             *
+             * The power of 'static' prevents constant array re-allocation in memory.
+            */
+            static $candidateNames = ['synapses', 'hooks', 'hookz'];
+            $method = null;
+            $methodName = null;
 
-            if (!$reflection->hasMethod($methodName)) {
-
-                $methodName = 'hooks'; // Try for hooks method
-
-                if (!$reflection->hasMethod($methodName))
-                    return;
+            foreach ($candidateNames as $candidate) {
+                if ($reflection->hasMethod($candidate)) {
+                    $method = $reflection->getMethod($candidate);
+                    $methodName = $candidate;
+                    break;
+                }
             }
-
-            $method = $reflection->getMethod($methodName);
+            if($method === null)
+                return;
 
             // فقط متد public استاتیک یا قابل اجرا روی instance
             if (!$method->isPublic()) {
@@ -994,13 +1024,46 @@ class Krubot implements Countable // ⚡️✅️⚡️
 
             $injectMySynapses = function () use($nexusClassName, $method, $nexus)
             {
-                // اجرا: اگر static باشد بدون instance، وگرنه instance می‌سازیم
-                // $nexusInstance = $this->app->make($nexusClassName);
-                $nexusInstance = is_object($nexus) ? $nexus : ($method->isStatic() ? null : (new ReflectionClass($nexusClassName))->newInstanceWithoutConstructor());
+                // Determine whether the target method is static
+                $isStatic = $method->isStatic();
 
-                $result   = $method->isStatic()
-                ? $nexusClassName::synapses()
-                : $method->invoke($nexusInstance);
+                // اجرا: اگر static باشد بدون instance، وگرنه instance می‌سازیم
+                $nexusInstance = match (true) {
+                
+                    // If method is static, no instance is required
+                    $isStatic => null,
+
+                    // If $nexus is already an object, use it directly
+                    is_object($nexus) => $nexus,
+                
+                    // Otherwise, create a new instance without calling the constructor
+                    default => (new ReflectionClass($nexusClassName))->newInstanceWithoutConstructor(),
+                    // no-reflection version:: $this->app->make($nexusClassName);
+
+                };
+
+                /**
+                 * Execute consistently using the Reflection interface.
+                 * If isStatic is true, invoke() accepts null as the context argument.
+                 *
+                 * Passing null to invoke() when $isStatic is true is the idiomatic way to handle static methods via reflection in PHP
+                */
+                $result = $method->invoke($isStatic ? null : $nexusInstance);
+
+                /***
+                 * We utilize the Reflection object directly to fetch the method name.
+                 * This avoids repetitive calls to method_exists() and leverages the
+                 * existing Reflection context.
+                * /
+                    $methodName = $method->getName();
+
+                    $result = match ($methodName) {
+                        'synapses' => $isStatic ? $className::synapses() : $method->invoke($nexusInstance),
+                        'hooks' => $isStatic ? $className::hooks() : $method->invoke($nexusInstance),
+                        'hookz' => $isStatic ? $className::hookz() : $method->invoke($nexusInstance),
+                        default => $method->invoke($nexusInstance),
+                    };
+                */
 
                 // If synapses() returned an array.
                 if (is_array($result) && !empty($result)) {
@@ -1099,30 +1162,30 @@ class Krubot implements Countable // ⚡️✅️⚡️
      * Updated to accept Attributes (Middlewares/Guards).
      * Usage: $bot->onCommand('start', [Controller::class, 'method']);
     */
-    public function onCommand(string $command, array|callable $handler, array $attributes = []): Route
+    public function onCommand(string $command, array|callable|null $handler = null, array $attributes = []): Route
     {
         // Handle parameterized commands like 'buy {item}' -> '/buy {item}'
         // Or simple commands 'start' -> '/start'
         if (!str_starts_with($command, '/')) {
             $command = '/' . $command;
         }
-        return $this->addRoute($command, $handler, self::RT_COMMAND, $attributes);
+        return $this->addRoute($command, $handler, RouteMeta::TYPE_COMMAND, $attributes);
     }
 
     /**
      * Define a Text Route (Exact match, Regex, or Parameterized).
      * Usage: $bot->onText('Hello', ...); OR $bot->onText('/^Hi$/i', ...);
     */
-    public function onText(string $pattern, array|callable $handler, array $attributes = []): Route
+    public function onText(string $pattern, array|callable|null $handler = null, array $attributes = []): Route
     {
-        return $this->addRoute($pattern, $handler, self::RT_TEXT, $attributes);
+        return $this->addRoute($pattern, $handler, RouteMeta::TYPE_TEXT, $attributes);
     }
 
     /**
      * Define a RegEx Route
      * Usage: $bot->onText('Hello', ...); OR $bot->onText('/^Hi$/i', ...);
     */
-    public function onRegEx(string $pattern, array|callable $handler, array $attributes = []): Route
+    public function onRegEx(string $pattern, array|callable|null $handler = null, array $attributes = []): Route
     {
         // Logic Check: Auto-Slash Wrapper
         // If the user forgot delimiters (e.g. 'hello'), we wrap it: '/hello/'
@@ -1135,7 +1198,7 @@ class Krubot implements Countable // ⚡️✅️⚡️
         if (!preg_match('/^\/.*\/[a-zA-Z]*$/', $pattern))
             $pattern = '/' . $pattern . '/';
 
-        return $this->onText($pattern, $handler, self::RT_REGEX, $attributes);
+        return $this->addRoute($pattern, $handler, RouteMeta::TYPE_REGEX, $attributes);
     }
 
     /**
@@ -1143,21 +1206,21 @@ class Krubot implements Countable // ⚡️✅️⚡️
      * The Ultimate Magic for independent Glass Buttons.
      * Usage: $bot->onButton('remove_item', [Controller::class, 'method']);
      */
-    public function onButton(string $payload, array|callable $handler, array $attributes = []): Route
+    public function onButton(string $payload, array|callable|null $handler = null, array $attributes = []): Route
     {
         // ⚡ We prefix button payloads with 'CBK::' internally.
         // This prevents collisions with regular user text like "remove_item".
-        return $this->addRoute('CBK::' . $payload, $handler, self::RT_ACTION, $attributes);
+        return $this->addRoute('CBK::' . $payload, $handler, RouteMeta::TYPE_ACTION, $attributes);
     }
 
     /**
      * Register callback action route.
      * Example: $bot->onAction('remove', [CartNexus::class, 'remove']);
     */
-    public function onAction(string $action, array|callable $handler, array $attributes = []): Route
+    public function onAction(string $action, array|callable|null $handler = null, array $attributes = []): Route
     {
         // Internal namespaced pattern to avoid collision with normal text
-        return $this->addRoute('CBK::' . $action, $handler, self::RT_ACTION, $attributes);
+        return $this->addRoute('CBK::' . $action, $handler, RouteMeta::TYPE_ACTION, $attributes);
     }
 
     /**
@@ -1172,7 +1235,7 @@ class Krubot implements Countable // ⚡️✅️⚡️
      * @param array $attributes Additional attributes for the route.
      * @return Route The created route instance.
     */
-    public function onInlineQuery(?string $pattern, array|callable $handler, array $attributes = []): Route
+    public function onInlineQuery(?string $pattern, array|callable|null $handler = null, array $attributes = []): Route
     {
         // This variable will hold the final pattern used for matching.
         $processedPattern = $pattern;
@@ -1192,7 +1255,7 @@ class Krubot implements Countable // ⚡️✅️⚡️
             $processedPattern = '/^' . preg_quote($pattern, '/') . '/i';
         }
 
-        return $this->addRoute($processedPattern, $handler, self::RT_INLINE, $attributes);
+        return $this->addRoute($processedPattern, $handler, RouteMeta::TYPE_INLINE, $attributes);
     }
 
     /**
@@ -1204,7 +1267,7 @@ class Krubot implements Countable // ⚡️✅️⚡️
      * @param array $attributes Route configurations
      * @return Route|array<Route> Returns a Route object or array of Routes if multiple types provided.
     */
-    public function onType(string|array $types, array|callable $handler, array $attributes = []): Route|array
+    public function onType(string|array $types, array|callable|null $handler = null, array $attributes = []): Route|array
     {
         // 🚀 FATALITY: Array support for ultimate DX (e.g., bot->onType(['photo', 'video', Signal::Geo], ...))
         if (is_array($types)) {
@@ -1220,7 +1283,7 @@ class Krubot implements Countable // ⚡️✅️⚡️
                 ];
 
                 // Internal namespaced pattern 'TYPE::photo' to avoid collision with normal text
-                $createdRoutes[] = $this->addRoute('TYPE::' . strtolower($type), $handler, self::RT_SIGNAL, $finalAttributes);
+                $createdRoutes[] = $this->addRoute('TYPE::' . strtolower($type), $handler, RouteMeta::TYPE_SIGNAL, $finalAttributes);
             }
             return $createdRoutes;
         }
@@ -1236,7 +1299,7 @@ class Krubot implements Countable // ⚡️✅️⚡️
         // Single Type Registration
         // ✨ 3. PERSISTENCE: Register the route with the enriched attributes.
         // The Route object now permanently holds the correct detection strategy.
-        return $this->addRoute('TYPE::' . strtolower($types), $handler, self::RT_SIGNAL, $finalAttributes);
+        return $this->addRoute('TYPE::' . strtolower($types), $handler, RouteMeta::TYPE_SIGNAL, $finalAttributes);
     }
 
     /**
@@ -1249,7 +1312,7 @@ class Krubot implements Countable // ⚡️✅️⚡️
      * @param array $attributes Optional attributes, including HTTP methods.
      * @return Route The created route instance.
      */
-    public function onWebApp(string $path, array|callable $handler, array|string $methods = null, array $attributes = []): Route
+    public function onWebApp(string $path, array|callable|null $handler = null, array|string $methods = null, array $attributes = []): Route
     {
         // Store HTTP methods in the route's attributes for the web gateway to use.
         ///$attributes['http_methods'] = (array) $methods;
@@ -1258,7 +1321,7 @@ class Krubot implements Countable // ⚡️✅️⚡️
             $attributes['http_methods'] = is_string($methods) ? [$methods] : $methods;
 
         // Use a distinct internal prefix to identify these root routes.
-        return $this->addRoute('WAPP::' . $path, $handler, self::RT_WEB_APP, $attributes);
+        return $this->addRoute('WAPP::' . $path, $handler, RouteMeta::TYPE_WEB_APP, $attributes);
     }
 
     /**
@@ -1271,14 +1334,14 @@ class Krubot implements Countable // ⚡️✅️⚡️
      * @param array $attributes Optional attributes for the route.
      * @return Route The created route instance.
      */
-    public function onWebAction(string $path, array|callable $handler, array|string $methods = null, array $attributes = []): Route
+    public function onWebAction(string $path, array|callable|null $handler = null, array|string $methods = null, array $attributes = []): Route
     {
         // Store HTTP methods in the route's attributes for the web gateway to use.
         ///$attributes['http_methods'] = (array) $methods;
         // We store the allowed HTTP methods directly in the route's attributes for the dispatcher to use.
         if($methods)
             $attributes['http_methods'] = is_string($methods) ? [$methods] : $methods;
-        return $this->addRoute('WACT::' . $path, $handler, self::RT_WEB_ACTION, $attributes);
+        return $this->addRoute('WACT::' . $path, $handler, RouteMeta::TYPE_WEB_ACTION, $attributes);
     }
 
     /**
@@ -1289,10 +1352,10 @@ class Krubot implements Countable // ⚡️✅️⚡️
      * @param array $attributes Optional attributes for the route.
      * @return Route The created route instance.
      */
-    public function onWebPage(string $path, array|callable $handler, array $attributes = []): Route
+    public function onWebPage(string $path, array|callable|null $handler = null, array $attributes = []): Route
     {
         // We use an internal prefix to avoid collisions with other route types.
-        return $this->addRoute('WAPP::' . $path, $handler, self::RT_WEB_PAGE, $attributes);
+        return $this->addRoute('WAPP::' . $path, $handler, RouteMeta::TYPE_WEB_PAGE, $attributes);
     }
 
     /**
@@ -1362,6 +1425,29 @@ class Krubot implements Countable // ⚡️✅️⚡️
     */
     public function resolveCurrentPlatform(): string
     {
+        $driver = $this->enforcer();
+        if ($driver instanceof MultiverseEnforcer){
+            if(method_exists($driver, 'platform')) {
+                $p = $driver->platform();
+                $str = is_string($p) ? $p : (string)$p;
+                if ($str !== '' && $str !== 'fake') {
+                    return strtolower($str);
+                }
+            }
+            if(method_exists($driver, 'getCodeName')) {
+                $codeName = $driver->getCodeName(); // 99% Of `resolveCurrentPlatform()` calls Reach Here
+                $strix = is_string($codeName) ? $codeName : (string)$codeName;
+                if ($strix !== '' && $strix !== 'fake') {
+                    return strtolower($strix);
+                }
+            }
+            if(property_exists($driver, 'driver_alias')) {
+                $str = (string) $driver->driver_alias;
+                if ($str !== '' && $str !== 'fake') {
+                    return strtolower($str);
+                }
+            }
+        }
         // -----------------------------------------------------------------
         // 🧠 IDENTITY RESOLUTION SOURCE (The RenderAura queen)
         // We query the application's single source of truth for the current platform context.
@@ -1468,6 +1554,12 @@ class Krubot implements Countable // ⚡️✅️⚡️
 
         // Returning $this allows for method chaining, e.g., $bot->fallbackOn(...)->fallback(...);
         return $this;
+    }
+
+    public function finalizeRouting(): bool
+    {
+        $this->prioritizeFallbacks();
+        return true;
     }
 
     // ✨ NEW: FINALIZE FALLBACK PRIORITIES
@@ -1588,7 +1680,7 @@ class Krubot implements Countable // ⚡️✅️⚡️
      * from argument or builder context.
      * Priority:
      * 1. Passed argument ($chatId)
-     * 2. Internal state ($this->chat_id) set via chat('ID')
+     * 2. Internal state ($this->chatId) set via chat('ID')
      * 
      * @param string|null $chatId
      * @return string
@@ -1606,8 +1698,8 @@ class Krubot implements Countable // ⚡️✅️⚡️
 
         // 2. Return internal state (chained method style: $bot->chat('ID')->sendDice())
         // Assuming the main Bot class has a public or protected $chat_id property
-        if (!empty($this->chat_id)) {
-            return $this->chat_id;
+        if (!empty($this->chatId)) {
+            return $this->chatId;
         }
 
         // 3. Fail safely, may be too soon for alert
@@ -1762,7 +1854,7 @@ class Krubot implements Countable // ⚡️✅️⚡️
      * envelope and content signals to the main processing loop, eliminating redundant calculations.
      *
      * @return array{
-     *   0: string, // routingType (e.g., self::RT_TEXT, self::RT_SIGNAL)
+     *   0: string, // routingType (e.g., RouteMeta::TYPE_TEXT, RouteMeta::TYPE_SIGNAL)
      *   1: string, // routingPayload (e.g., '/start', 'TYPE::photo')
      *   2: array<string,mixed>, // actionParams
      *   3: string, // envelopeSignal (pre-computed)
@@ -1798,7 +1890,7 @@ class Krubot implements Countable // ⚡️✅️⚡️
             // 🔥 ادغام query و body (body اولویت دارد)
             $params = array_merge($webRequest->query->all(), $webRequest->body->all());
 
-            return [self::RT_WEB, $webRequest->path, $params, $envelopeSignal, $contentSignal];
+            return [RouteMeta::TYPE_WEB, $webRequest->path, $params, $envelopeSignal, $contentSignal];
 
             // We return a generic RT_WEB signal. The router's "Finder" phase will then
             // be responsible for matching the provided path against all registered web route
@@ -1816,35 +1908,41 @@ class Krubot implements Countable // ⚡️✅️⚡️
             if ($action !== null) {
                 // ...we classify it as an RT_ACTION signal and apply the 'WACT::'
                 // namespace to route it to handlers defined with #[WebAction].
-                return [self::RT_ACTION, 'WACT::' . $action, $params, $envelopeSignal, $contentSignal];
+                return [RouteMeta::TYPE_ACTION, 'WACT::' . $action, $params, $envelopeSignal, $contentSignal];
             }
 
             // If web_app_data['data'] present, but parsing fails, treat it as an invalid action.
-            return [self::RT_ACTION, '', [], $envelopeSignal, $contentSignal];
+            return [RouteMeta::TYPE_ACTION, '', [], $envelopeSignal, $contentSignal];
         }
 
         // PRIORITY 3: Callback action (next highest priority)
         // Fast path: direct normalized property
-        $buttonId = $message->button_id ?? null;
+        /// $buttonId = $message->button_id ?? null;
+
+        // به جای $message->button_id که property نیست:
+        $buttonId = $message->heart?->auxData['button_id']
+            ?? $message->button_id  // Only-Rubika path
+            ?? null;
 
         if (is_string($buttonId) && $buttonId !== '') {
             [$action, $params] = $this->parseActionPayload($buttonId);
 
             // If action payload is valid, namespace it to avoid collision with text routes
             if ($action !== null) {
-                return [self::RT_ACTION, 'CBK::' . $action, $params, $envelopeSignal, $contentSignal];
+                return [RouteMeta::TYPE_ACTION, 'CBK::' . $action, $params, $envelopeSignal, $contentSignal];
             }
 
             // Invalid callback payload: still return action type with empty routing target
             // so the caller can decide strict fallback behavior.
-            return [self::RT_ACTION, '', [], $envelopeSignal, $contentSignal];
+            return [RouteMeta::TYPE_ACTION, '', [], $envelopeSignal, $contentSignal];
         }
 
         // PRIORITY 4: Detect Inline Query Signal ✨ NEW
-        if (isset($message->inline_query)) {
+        $inlineQuery = $message->heart?->essence?->inline_query ?? null;
+        if ($inlineQuery !== null) {
             return [
-                self::RT_INLINE,      // The new Route Type for the signal
-                $message->inline_query->query, // The payload is the query text itself
+                RouteMeta::TYPE_INLINE,      // The new Route Type for the signal
+                $inlineQuery->query,         // The payload is the query text itself
                 [],                          // No action parameters initially
                 $envelopeSignal, $contentSignal
             ];
@@ -1862,18 +1960,18 @@ class Krubot implements Countable // ⚡️✅️⚡️
         // An envelope signal is "meaningful" if it's different from the content signal,
         // indicating a specific event wrapper like 'edited_message' or 'poll_answer'.
         if ($envelopeSignal !== $contentSignal && $envelopeSignal !== Signal::Void) {
-            $routingType = self::RT_SIGNAL;
+            $routingType = RouteMeta::TYPE_SIGNAL;
             $routingPayload = 'TYPE::' . $envelopeSignal;
         
         // B) No specific envelope, so we use the Content signal.
         } elseif ($contentSignal !== Signal::Void) {
             if ($contentSignal === Signal::Text || $contentSignal === Signal::Command) {
                 // It's a standard text message. Route as RT_TEXT for command/regex matching.
-                $routingType = self::RT_TEXT;
+                $routingType = RouteMeta::TYPE_TEXT;
                 $routingPayload = $message->text ?? '';
             } else {
                 // It's a media or other content type. Route as RT_SIGNAL for sensory matching.
-                $routingType = self::RT_SIGNAL;
+                $routingType = RouteMeta::TYPE_SIGNAL;
                 $routingPayload = 'TYPE::' . $contentSignal;
             }
         }
@@ -1881,7 +1979,7 @@ class Krubot implements Countable // ⚡️✅️⚡️
         
         // fallback - No recognizable or usable routing signal
         else {
-            $routingType = self::RT_NONE;
+            $routingType = RouteMeta::TYPE_NONE;
             $routingPayload = '';
         }
 
@@ -2141,10 +2239,10 @@ class Krubot implements Countable // ⚡️✅️⚡️
         $isWebResponse = in_array(
             $routeType,
             [
-                self::RT_WEB,
-                self::RT_WEB_APP,
-                self::RT_WEB_PAGE,
-                self::RT_WEB_ACTION,
+                RouteMeta::TYPE_WEB,
+                RouteMeta::TYPE_WEB_APP,
+                RouteMeta::TYPE_WEB_PAGE,
+                RouteMeta::TYPE_WEB_ACTION,
             ],
             true
         );
@@ -2173,377 +2271,6 @@ class Krubot implements Countable // ⚡️✅️⚡️
         return false;
     }
 
-    /**
-     * ⚡ THE ULTIMATE DISPATCHER v5.4
-     * Dispatches the route using Laravel's Service Container (App::call) or Native PHP.
-     *
-     * 💎 Capabilities (Merged & Enhanced):
-     * 1. **Full Dependency Injection**: Injects Bot, Message, and Type-Hinted classes.
-     * 2. **Smart Route Params**: Maps URL params like `{id}` directly to method arguments `$id`.
-     * 3. **Context Awareness**: Injects data shared via `set()`/`setData()` into the method (Laravel only).
-     * 4. **Robust Resolution**: Handles `[Class, Method]`, `'Class@Method'`, Closures, and Invokables.
-     * 5. **Native Fallback**: Highly optimized fallback for non-Laravel environments.
-     *
-     * @param mixed $action The handler to execute (Closure, [Class, 'Method'], 'Class@Method', Invokable, etc.).
-     * @param Message $message The incoming message object.
-     * @param array $routeParams Captured parameters from the route pattern.
-     * @return mixed Result of the executed action.
-    */
-    protected function callAction(mixed $action, ?Message $message = null, array $routeParams = []): mixed
-    {
-        // --- PHASE 0: SAFE MESSAGE RESOLUTION ---
-        // Sacred Fallback: If no message is provided or explicitly passed as null, resolve from internal state
-        $message ??= $this->thisMessage();
-
-        // --- PHASE 1: RESOLVE CALLABLE & TARGET REFLECTION ---
-        // This phase remains unchanged, its purpose is to identify the target action.
-        $instance = null;
-        $reflection = null;
-
-        if (is_string($action) && str_contains($action, '@')) {
-            $action = explode('@', $action, 2);
-        }
-
-        if (is_array($action) && isset($action[0], $action[1])) {
-            $className = $action[0];
-            $methodName = $action[1];
-            $instance = is_object($className) 
-                ? $className 
-                : (function_exists('app') ? app($className) : new $className());
-            $reflection = new ReflectionMethod($instance, $methodName);
-        } elseif ($action instanceof Closure || is_callable($action)) {
-            $instance = is_object($action) && !$action instanceof Closure ? $action : null;
-            $reflection = new ReflectionFunction($action instanceof Closure ? $action : Closure::fromCallable($action));
-        } else {
-            throw new RuntimeException("Krubot Architect Error: Invalid action handler provided.");
-        }
-
-        // --- PHASE 2: ALCHEMICAL PAYLOAD & CONTEXT MERGING ---
-        // This phase also remains unchanged, preparing the raw data for resolution.
-        $contextData = property_exists($this, 'contextData') ? $this->contextData : [];
-
-        $aliases = [
-            // String Aliases for legacy or simple access
-            'bot'          => $this,
-            // 💎 ALCHEMICAL ALIASING: The Bridge to Legacy Dimensions
-            'message'      => $message,
-
-            // This single line solves the BindingResolutionException for legacy methods that use the parameter name `$msg` instead of type-hinting `Message $message`.
-            'msg'          => $message,
-
-            // Class Type-Hints (Enable: public function handle(Krubot $bot, Message $msg))
-            self::class    => $this,
-            static::class  => $this,
-            Krubot::class  => $this,
-            Message::class => $message, // Inject KrubiK\DTOs\Message
-
-            // Activate Update-Marker by One Move !
-            Update::class  => ((object) ($message->heart?->coreData ?? []))
-        ];
-
-        $payloadData = array_merge($aliases, $contextData, $routeParams); // $aliases < $cotext_data; makes it totally alive and injectable via get()/set() methods
-        $extraInjects = [$this, $message];
-
-        // 🟢 PATCH: Add support for Call Route with assoc-array $params
-        // 🔥 INSERT THIS LINE HERE 🔥
-        //     to Manually Inject the entire parameters array into a key named 'params'.
-        $payloadData['params'] = $routeParams;
-
-        // --- PHASE 3: DELEGATE TO THE UNIFIED INVOCATION ENGINE ---
-        // The call now goes to the refactored invocation engine.
-        return $this->invokeWithAutoWiring(
-            method: $reflection,
-            targetInstance: $instance,
-            payloadData: $payloadData,
-            extraInjects: $extraInjects
-        );
-    }
-
-    /**
-     * ⚡ The Universal Auto-Wirer v3.6.
-     * 🚀 THE METAPHYSICAL AUTO-WIRING & INVOCATION ENGINE (REMASTERED)
-     *
-     * Resolves dependencies globally. Strictly types payload parameters to match method signatures.
-     * This method is now a pure orchestrator, delegating resolution and execution.
-     *
-     * @param ReflectionMethod|ReflectionFunction $method The reflection of the target action.
-     * @param ?object $targetInstance The instance of the class for method calls. (null if static/closure).
-     * @param array $payloadData Payload for NAME-based injection.
-     * @param array $extraInjects Payload for TYPE-based injection.
-     * @return mixed The result of the invocation.
-    */
-    public function invokeWithAutoWiring(
-        ReflectionMethod|ReflectionFunction $method,
-        ?object $targetInstance = null,
-        array $payloadData,
-        array $extraInjects = []
-    ): mixed {
-        // Always run the sacred resolution logic first to gather all "blessings".
-
-        // ⚡ THE DX FATALITY: Delegate to our Centralized Metaphysical Auto-Wirer!
-        // --- THE UNIFIED DEPENDENCY RESOLUTION ---
-        //
-        // No more dumb call_user_func_array. No more guessing positional parameters.
-        // We strictly type-cast and inject intelligently!
-        // This returns an associative array of [parameterName => resolvedValue].
-        $resolvedDependencies = $this->_resolveActionDependencies($method, $payloadData, $extraInjects);
-
-        // --- STEP 2: CHOOSE THE EXECUTION PATH ---
-        // Decide whether to use Laravel's powerful container or the native invoker.
-        if (function_exists('app')) {
-            // --- ROYAL ROAD: LEVERAGE LARAVEL'S IoC CONTAINER ---
-            // The sacred payload is passed to Laravel's `call` method.
-            // Laravel will use our pre-resolved parameters and will *also* resolve
-            // any other dependencies (like Services, Repositories, Request object)
-            // from its own container. This is the desired synergy!
-
-            if ($method instanceof ReflectionMethod) {
-                $callable = $targetInstance 
-                    ? [$targetInstance, $method->getName()] 
-                    : $method->getDeclaringClass()->getName() . '@' . $method->getName();
-            } else {
-                $callable = $method->getClosure();
-            }
-            
-            // Let the cosmic forces of Laravel's IoC combine with our metaphysical payload.
-            return app()->call($callable, $resolvedDependencies);
-        }
-
-        // --- RESILIENT PATH: NATIVE INVOCATION ---
-        // If Laravel isn't present, use the native PHP invoker.
-        // We must convert the associative array to a simple ordered array for invokeArgs.
-        $orderedDependencies = array_values($resolvedDependencies);
-        
-        return $method->invokeArgs($targetInstance, $orderedDependencies);
-    }
-
-    /**
-     * --- THE UNIFIED DEPENDENCY RESOLUTION ---
-     *        THE SACRED SANCTUM 🏛️
-     * 
-     * Resolve all parameters of a reflected method into a concrete argument array.
-     * 
-     * This is the new, dedicated heart of our auto-wiring logic. It *always* runs.
-     * It honors all sacred priorities and forges the final, definitive argument payload.
-     *
-     * Priority ladder (first match wins, continues to next parameter):
-     *
-     *   P1 · ExtraInjects  — caller-supplied objects matched by type (e.g. Answer DTOs)
-     *   P2 · Core pillars  — Krubot/self, Message, Update — always available, zero cost
-     *   P3 · JackPoint DI  — plugin injectors via JackPoint::injectParam()
-     *                        (type-keyed first, name-keyed as fallback — scope-aware)
-     *   P4 · Payload name  — $payloadData[$name] with automatic scalar casting
-     *   P5 · Default value — parameter default from the method signature
-     *   P6 · Nullable      — explicit null (object types deferred to app()->call())
-     *
-     * @param ReflectionMethod|ReflectionFunction $method The reflection of the target action.
-     * @param array $payloadData The merged context and route data. (Parameters extracted from Route Regex or Action Payload.)
-     * @param array $extraInjects Core objects for type-based injection, if requested. (like Answer DTOs)
-     * @return array An associative array of [parameterName => resolvedValue].
-     * @throws RuntimeException If a catastrophic dependency failure occurs, or a required parameter cannot be resolved.
-    */
-    protected function _resolveActionDependencies(
-        ReflectionMethod|ReflectionFunction $method,
-        array $payloadData,
-        array $extraInjects = [],
-        bool $discoverOnly = false // To be Utilized in The-:: enrichRoutePatternAndParams()
-    ): array {
-
-        if ($discoverOnly) {
-
-            // نکته!!! این بلاک کد نمی‌گوید: «چطور این پارامتر را تزریق کنیم؟»
-            // بلکه می‌گوید: «آیا این پارامتر چیزی است که Route باید از URL دریافت کند یا چیزی است که مکانیزم دیگری باید تأمینش کند؟»
-
-            $routeParameters = [];
-        
-            foreach ($method->getParameters() as $parameter) {
-                $name = $parameter->getName();
-                $type = $parameter->getType();
-        
-                // Typed objects belong to DI, not route-space 🚫
-                if ($type instanceof ReflectionNamedType && !$type->isBuiltin()) {
-                    continue;
-                }
-        
-                // Union/Intersection: enter route-space only if a builtin branch exists 🔀
-                if (
-                    $type instanceof ReflectionUnionType ||
-                    $type instanceof ReflectionIntersectionType
-                ) {
-                    $hasBuiltin = false;
-        
-                    foreach ($type->getTypes() as $typePart) {
-                        if ($typePart->isBuiltin()) {
-                            $hasBuiltin = true; // One BuiltinType Enough for us!
-                            break;
-                        }
-                    }
-        
-                    // Pure object compositions are dependency-only declarations 🛑
-                    if (!$hasBuiltin) {
-                        continue;
-                    }
-                }
-
-                // بعد از اینکه پارامترهای واضحاً DI-Based را بر اساس Type آنها حذف کردیم :::        
-                
-                // مثلاً ممکن است چیزی مثل: public function show($userId) داشته باشی
-                // & JackPoint از روی paramName/Attribute/Context تصمیم بگیرد :: این پارامتر توسط پلاگین inject شود
-                if (JackPoint::injectParam($parameter, $payloadData, $this, $method) !== null) {
-                    continue; // JackPoint Plugins gets the final veto before route exposure ⚡.
-                }
-        
-                // Register the parameter and mark whether the route requires it 🧭.
-                $routeParameters[$name] = !$parameter->isDefaultValueAvailable();
-            }
-        
-            return $routeParameters;
-        }
-
-        // This is the logic you cherished, now enshrined in its own method.
-        $dependencies = [];
-        foreach ($method->getParameters() as $parameter) {
-            $name = $parameter->getName();
-            $type = $parameter->getType();
-            $typeName = ($type instanceof ReflectionNamedType) ? $type->getName() : null;
-
-            // PRIORITY 1: High-Priority Contextual Injects (from $extraInjects by Type)
-            $injected = false;
-            if ($typeName && !$type->isBuiltin()) {
-                foreach ($extraInjects as $inject) {
-                    if (is_object($inject) && ($typeName === get_class($inject) || is_subclass_of($inject, $typeName))) {
-                        $dependencies[$name] = $inject;
-                        $injected = true;
-                        break;
-                    }
-                }
-            }
-            if ($injected) continue;
-
-            // PRIORITY 2: SACRED CORE INJECTIONS (The Unshakable Pillars by Type)
-            // Note: We use a switch for clarity and potential future expansion.
-            switch ($typeName) {
-                case self::class:
-                case static::class:
-                case Krubot::class: // Assuming Krubot is the only King.
-                    $dependencies[$name] = $this;
-                    continue 2; // continue the outer foreach loop
-                case Message::class:
-                    $dependencies[$name] = $payloadData['msg']; // Directly use the prepared message
-                    continue 2;
-
-                // Activate Update-Marker by Two Move ! DRY-Prob-lemz...
-                case Update::class:
-                    $dependencies[$name] = (object) ($payloadData['msg']->heart?->coreData ?? []);
-                    continue 2;
-            }
-
-            // ── PRIORITY 3: JackPoint plugin DI — scope-aware, competing resolvers. ─────────────
-            // injectParam() probes TYPE injectors first, NAME injectors as fallback.
-            // Returns null when no plugin claims the parameter → we fall through.
-            $injected = JackPoint::injectParam($parameter, $payloadData, $this, $method);
-            if ($injected !== null) {
-                $dependencies[$name] = $injected;
-                continue;
-            }
-
-            // PRIORITY 4: Payload Data Injection (Implicit Model Binding & Scalar Casting)
-            if (array_key_exists($name, $payloadData)) {
-                $val = $payloadData[$name];
-
-                // ⚡ SUPERCHARGED MODEL BINDING ⚡
-                // اگر نوع پارامتر یک مدل Eloquent است و مقدار پاس داده شده یک شناسه (ID) است
-                if ($typeName && !$type->isBuiltin() && is_subclass_of($typeName, \Illuminate\Database\Eloquent\Model::class)) {
-                    
-                    // اگر از قبل آبجکت مدل است، مستقیماً تزریق کن (Zero-cost)
-                    if ($val instanceof $typeName) {
-                        $dependencies[$name] = $val;
-                        continue;
-                    }
-
-                    // اگر مقدار یک رشته/عدد است (مثل '12' از روت وب)
-                    if (is_scalar($val) && $val !== '') {
-                        
-                        // 🔥 STATIC CACHE MEMORY 🔥
-                        // حل دغدغه شما: متادیتای کلاس (مثل اسم PrimaryKey) فقط یک بار در طول کل چرخه عمر پردازش می‌شود.
-                        static $modelMetaCache = [];
-                        if (!isset($modelMetaCache[$typeName])) {
-                            $dummy = new $typeName;
-
-                            // Ultra-fast static caching of Model metadata (Primary Key & Capabilities) to save memory/CPU
-                            $modelMetaCache[$typeName] = [
-                                'routeKeyName' => method_exists($dummy, 'getRouteKeyName') ? $dummy->getRouteKeyName() : $dummy->getKeyName(),
-                                'hasCustomResolve' => method_exists($dummy, 'resolveRouteBinding'),
-                            ];
-                        }
-
-                        $meta = $modelMetaCache[$typeName];
-                        $resolvedModel = null;
-
-                        // واکشی از دیتابیس بر اساس شناسه کش شده
-                        if ($meta['hasCustomResolve']) {
-                            $resolvedModel = (new $typeName)->resolveRouteBinding($val);
-                        } else {
-                            /** @var \Illuminate\Database\Eloquent\Model $typeName */
-                            $resolvedModel = $typeName::where($meta['routeKeyName'], $val)->first();
-                        }
-
-                        // اگر در دیتابیس پیدا شد، تزریق کن
-                        // Inject resolved model in params
-                        if ($resolvedModel) {
-                            $dependencies[$name] = $resolvedModel;
-                            continue;
-                        }
-
-                        // اگر پیدا نشد اما در پارامتر علامت سوال (?GamifyTimeRange) داشت، null بگذار
-                        if ($parameter->allowsNull()) {
-                            $dependencies[$name] = null;
-                            continue;
-                        }
-
-                        // در غیر این صورت پرتاب ارور استاندارد لاراول (تبدیل به 404 در وب)
-                        // Trigger proper 404 response for web or fail-gracefully for Bots
-                        throw (new ModelNotFoundException)->setModel($typeName, [$val]);
-                    }
-                }
-
-                // کستینگ اتوماتیک برای نوع‌های پایه (int, string, bool)
-                // Automatic type casting for scalar types based on reflection.
-                if ($type instanceof ReflectionNamedType && $type->isBuiltin()) {
-                    $val = match ($type->getName()) {
-                        'int'    => (int) $val,
-                        'bool'   => filter_var($val, FILTER_VALIDATE_BOOLEAN),
-                        'float'  => (float) $val,
-                        'string' => (string) $val,
-                        'array'  => is_array($val) ? $val : (json_decode((string) $val, true) ?? [(string) $val]),
-                        default  => $val,
-                    };
-                }
-                
-                $dependencies[$name] = $val;
-                continue;
-            }
-
-            // PRIORITY 5: Safe Fallbacks (Default Values & Nullables)
-            if ($parameter->isDefaultValueAvailable()) {
-                $dependencies[$name] = $parameter->getDefaultValue();
-                continue;
-            }
-            if ($parameter->allowsNull()) {
-                if ($typeName && !$type->isBuiltin()) {
-                    continue; // Skip — let app()->call() handle this
-                }
-                $dependencies[$name] = null;
-                continue;
-            }
-
-            // If all else fails, the universe cannot provide, and we must report it.
-            throw new RuntimeException("Krubot Architect Error: Cannot resolve parameter [\${$name}] for [{$method->getName()}]. The cosmic energies are misaligned.");
-        }
-
-        return $dependencies;
-    }
-
     // =========================================================================
     //  MERGED FEATURES & HELPERS
     // =========================================================================
@@ -2569,6 +2296,11 @@ class Krubot implements Countable // ⚡️✅️⚡️
     public function chatId()
     {
         return $this->thisMessage()?->chat_id ?? null;
+    }
+
+    public function userId()
+    {
+        return $this->userId;
     }
 
     public function text(): string
@@ -2813,7 +2545,7 @@ class Krubot implements Countable // ⚡️✅️⚡️
         // Based on the architecture, we might need to expose a way to set these.
         
         // Injecting the target into the context
-        $instance->forceContext($targetGuid);
+        $instance->enforceContext($targetGuid);
 
         // 🔥 EVENT: krubot.spawned — plugins may hydrate extra context for off-cycle bots.
         JackPoint::fireKrubotSpawned($instance, $targetGuid);
@@ -2823,29 +2555,47 @@ class Krubot implements Countable // ⚡️✅️⚡️
 
     /**
      * Internal helper to force-set the context.
-     * (Add this if specific setters don't exist in your Traits)
+     * Supports both single parameter context assignment (legacy behavior) 
+     * and explicit dual parameter assignment for chat_id and user_id.
+     * 
+     * @param string $chat_guid The primary chat GUID or universal context string.
+     * @param string|null $user_guid Optional explicit user GUID.
+     * @return void
     */
-    protected function forceContext(string $guid): void
+    public function enforceContext(string|int $chat_guid, string|int|null $user_guid = null): void
     {
+        // Capture current state for auditing or rollback mechanisms
+        $old_chat_id = $this->chatId;
+        $old_user_id = $this->userId;
 
-        $old_chat_id = $this->chat_id;
-        $old_user_id = $this->user_id;
+        // Transform the primary context through JackPoint pipeline
+        $transformed_chat = JackPoint::transform('context.force', $chat_guid, $this);
+        $transformed_user = $user_guid ? JackPoint::transform('context.force', $user_guid, $this) : null;
 
-        $guid = JackPoint::transform('context.force', $guid, $this);
-
-        $verdict = JackPoint::fire('context.forcing', $guid, $old_chat_id, $old_user_id, $this);
-        if($verdict === false)
+        // Fire forcing event with both potential targets
+        $verdict = JackPoint::fire('context.forcing', $transformed_chat, $transformed_user, $old_chat_id, $old_user_id, $this);
+        if ($verdict === false) {
             return;
-
-        // We set the chat ID as the primary target
-        $this->chat_id = $guid;
-        
-        // If the GUID starts with 'u', it's a user, so we map it there too.
-        if (str_starts_with($guid, 'u')) {
-            $this->user_id = $guid;
         }
 
-        JackPoint::fire('context.forced', $guid, $this);
-    }
+        // Branch execution based on whether 1 or 2 parameters were provided
+        if ($user_guid !== null) {
+            // Dual-parameter mode: Set them explicitly and separately
+            $this->chatId = $transformed_chat;
+            $this->userId = $transformed_user;
+        } else {
+            // Single-parameter mode
+            // We set the chat ID as the primary target
+            $this->chatId = $transformed_chat;
+            $this->userId = $transformed_chat;
+            
+            // If the GUID explicitly starts with 'u', map it to user_id as well (Rubika Rule)
+            if (str_starts_with($transformed_chat, 'u')) {
+                $this->userId = $transformed_chat;
+            }
+        }
 
+        // Fire post-forcing event
+        JackPoint::fire('context.forced', $transformed_chat, $this);
+    }
 }

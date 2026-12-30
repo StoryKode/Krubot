@@ -160,7 +160,7 @@ if (! function_exists('amethyst')) {
      *
      * @return mixed The result of the called method, the class name string in Accessor Mode, or null on failure on access method.
      */
-    function amethyst(string $method = null, mixed ...$args): mixed
+    function amethyst(?string $method = null, mixed ...$args): mixed
     {
         $targetClass = AmethystMatrix::class;
 

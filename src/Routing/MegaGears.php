@@ -13,9 +13,11 @@ namespace KrubiK\Routing;
 | *Go build something revolutionary!* 💜⚡️
 */
 
-use KrubiK\Helpers\JackPoint; // Import "JackPoint" - The Tactical Event Cortex
 use Traversable;
 use Illuminate\Contracts\Support\Arrayable;
+
+use KrubiK\Helpers\AmethystMatrix; // ⚡ Import the Sorceress
+use KrubiK\Helpers\JackPoint; // Import "JackPoint" - The Tactical Event Cortex
 
 use InvalidArgumentException;
 
@@ -37,8 +39,9 @@ use InvalidArgumentException;
  * "Engage the thrusters, override the limiters, and let the MegaGears grind the fabrics of the server."
  * 
  * @author DoKtor K.
- * @link https://StoryKo.de/Krubot Official website of engine.
- * @version Krubot: ×RC.9×
+ * @link https://StoryKo.de/Krubot Global website of Krubot ManifestorEngine.
+ * @link https://DevGX.ir/Krubot  Persian website of Krubot ManifestorEngine.
+ * @version 0.9.3-RC.9
  * @license MIT
 */
 trait MegaGears
@@ -97,7 +100,7 @@ trait MegaGears
         
         // For Bot Commands (non-web), the pattern might have internal prefixes. Clean them up.
         // This is crucial for commands like `onAction` which uses 'CBK::'.
-        if (!in_array($route->type, [self::RT_WEB_APP, self::RT_WEB_PAGE, self::RT_WEB_ACTION], true)) {
+        if (!in_array($route->type, [RouteMeta::TYPE_WEB_APP, RouteMeta::TYPE_WEB_PAGE, RouteMeta::TYPE_WEB_ACTION], true)) {
             $pos = strpos($pattern, '::');
             if ($pos !== false) {
                 $pattern = substr($pattern, $pos + 2);
@@ -131,7 +134,7 @@ trait MegaGears
                     // Parameter provided, inject it into the path.
                     // For URLs, we MUST encode. For bot commands, we can use the raw value.
                     $value = (string) $params[$paramName];
-                    $encodedValue = $route->type >= self::RT_WEB_APP ? rawurlencode($value) : $value;
+                    $encodedValue = $route->type >= RouteMeta::TYPE_WEB_APP ? rawurlencode($value) : $value;
                     
                     if ($hasPlaceholder) {
                         $pattern = str_replace($placeholder, $encodedValue, $pattern);
@@ -160,7 +163,7 @@ trait MegaGears
         $finalUrl = preg_replace('/\/\{[a-zA-Z0-9_]+\?\}/', '', $pattern);
         
         // For web routes, append any remaining parameters as a query string.
-        if ($route->type >= self::RT_WEB_APP && !empty($queryParams)) {
+        if ($route->type >= RouteMeta::TYPE_WEB_APP && !empty($queryParams)) {
             // Append with '?' or '&' depending on whether a query string already exists.
             $separator = str_contains($finalUrl, '?') ? '&' : '?';
             $finalUrl .= $separator . http_build_query($queryParams, '', '&', PHP_QUERY_RFC3986);

@@ -47,7 +47,16 @@ use LogicException;
 use function KrubiK\Render\Helpers\plain;
 
 /**
+ * The "Blade-Cipher" - 3.0 - The Composer Stack architecture
  * The Celestial Conductor of Story Composition.
+ * 
+ * @narrative-identity  保科 才蔵・隆 <|> Hoshina Saizō-Takashi <|>
+ * @narrative-phonetic  hoh-SHEE-nah sigh-ZOH-tah-KAH-shee /ho̞ɕina saizo̞ː takaɕi/
+ * @narrative-origin    The Japan 🇯🇵
+ * @narrative-gender    Yang ♂️
+ * @ethos               起承転結 ؛; 塵も積もれば山となる
+ * @ethos               立つ鳥跡を濁さず ؛; 鬼に金棒...
+ *
  *
  * This builder does not manage entities directly. Instead, it orchestrates an army of
  * RichMan composers. Each nested component in Blade gets its own temporary composer.
@@ -55,7 +64,11 @@ use function KrubiK\Render\Helpers\plain;
  * immutable parent entity, which is then passed to the parent composer.
  * This respects the "build-then-create" philosophy of the RichMan architecture.
  *
- * @version 3.0 - The Composer Stack architecture
+ * @author DoKtor K.
+ * @link https://StoryKo.de/Krubot Global website of Krubot ManifestorEngine.
+ * @link https://DevGX.ir/Krubot  Persian website of Krubot ManifestorEngine.
+ * @version 0.9.3-RC.9
+ * @license MIT
 */
 class BladeCipher
 {
@@ -229,7 +242,12 @@ class BladeCipher
     }
 
     // Prevent unserialization
+    // 8.5 Future-Proof Version, Cause __sleep() & __wakeup() entries will be Soft Deprecated
     public function __wakeup(): void
+    {
+	    $this->__unserialize();
+    }
+    public function __unserialize(array $data): void
     {
         throw new LogicException('Cannot unserialize a singleton.');
     }
@@ -412,7 +430,7 @@ class BladeCipher
     // ─────────────────────────────────────────────────────
     // [NEW] flushNestedComponents() — پشتیبانی از
     //         تودرتویی بینهایت: تمام pending components
-    //         را fold-up می·کند به parent
+    //         را fold-up میکند به parent
     // ─────────────────────────────────────────────────────
     private function flushNestedComponents(): void
     {
@@ -440,7 +458,10 @@ class BladeCipher
             } else {
                 // No parent argument — children را مستقیم
                 // به composer قبلی اضافه کن
+
+                /** @var RichMan $target */
                 $target = end($this->composerStack);
+
                 foreach ($children as $child) {
                     $target->add($child);
                 }

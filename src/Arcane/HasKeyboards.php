@@ -79,16 +79,29 @@ trait HasKeyboards
      * @param bool $showAlert Show alert instead of toast
      * @param string|null $url Open URL
      * @return array
-     */
-    public function answerCallbackQuery(string $callbackQueryId, ?string $text = null, bool $showAlert = false, ?string $url = null): array
+    */
+    public function answerCallbackQuery(string|array $queryIdOrParams = [], ?string $text = null, bool $showAlert = false, ?string $url = null): array
     {
-        $params = [
-            'callback_query_id' => $callbackQueryId,
-            'show_alert'        => $showAlert,
-        ];
+        if (is_array($queryIdOrParams)) {
+            // ── Fluent/Array mode: answerCallbackQuery(['text' => 'OK']) ──
+            $params = $queryIdOrParams;
 
-        if ($text) $params['text'] = $text;
-        if ($url)  $params['url'] = $url;
+            // callback_query_id را از context می‌گیریم اگر داده نشده
+            if (!isset($params['callback_query_id'])) {
+                $params['callback_query_id'] =
+                    $this->currentMessage?->heart?->auxData['callback_query_id']
+                    ?? $this->currentMessage?->button_id
+                    ?? '';
+            }
+        } else {
+            // ── Classic positional mode: answerCallbackQuery($id, $text, ...) ──
+            $params = [
+                'callback_query_id' => $queryIdOrParams,
+                'show_alert'        => $showAlert,
+            ];
+            if ($text !== null)  $params['text'] = $text;
+            if ($url  !== null)  $params['url']  = $url;
+        }
 
         return $this->makeRequest('answerCallbackQuery', $params);
     }

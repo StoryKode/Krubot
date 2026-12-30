@@ -41,17 +41,25 @@ use KrubiK\WebApps\DTOs\WebRequest; // ⚡ Our Sacred WebRequest HyperDTO
 use KrubiK\Render\RenderAura;
 use KrubiK\Enums\Platform;
 
+use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Http\JsonResponse;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 
+use KrubiK\Routing\Arcane\{
+    StormJusticeTurbine,
+    TitanTurbine,
+};
+
+use KrubiK\Introspection\NexusIntegrationException;
+
 use Illuminate\Pipeline\Pipeline;
-use KrubiK\Routing\Arcane\StormJusticeTurbine;
 use KrubiK\Helpers\AmethystMatrix; // ⚡ Import the Sorceress
 use KrubiK\Helpers\JackPoint;      // Import "JackPoint" - The Tactical EventHook System
 use KrubiK\Extensions\ToxicOverlord;
 
+use Closure;
 use Attribute;
 use ReflectionClass;
 use ReflectionMethod;
@@ -61,6 +69,8 @@ use ReflectionNamedType;
 use ReflectionUnionType;
 use RuntimeException;
 use Throwable;
+
+use KrubiK\Invocation\Result;
 
 use KrubiK\WebApps\Attributes\{
     WebApp,
@@ -74,6 +84,7 @@ use KrubiK\Attributes\{
     Middleware,
     Validate,
     RuleSet,
+    EmFilter,
     OnCommand,
     OnText,
     OnRegEx,
@@ -226,8 +237,9 @@ use KrubiK\Attributes\{
 * The internal machinery remains super robust & relentless.
 * 
 * @author DoKtor K.
-* @link https://StoryKo.de/Krubot Official website of engine.
-* @version Krubot: ×RC.9×
+* @link https://StoryKo.de/Krubot Global website of Krubot ManifestorEngine.
+* @link https://DevGX.ir/Krubot  Persian website of Krubot ManifestorEngine.
+* @version 0.9.3-RC.9
 * @license MIT
 */
 trait EpicEngine
@@ -240,6 +252,7 @@ trait EpicEngine
 
     use MegaGears;
     use StormJusticeTurbine;
+    use TitanTurbine;
 
     // =========================================================================
     //  🔮 THE METAPHYSICAL CORE: CENTRALIZED REFLECTION & AUTO-WIRING (v16.0 Ultimate)
@@ -317,6 +330,10 @@ trait EpicEngine
     */
     protected int $cachedPluginRegistryRevision = -1;
 
+    /** @internal Used by KIllusionist for regression assertions */
+    public mixed $lastActionResult = null;
+    public array $lastActionResults = [];
+
     /**
      * 🛡️ Resolve the user across Web and Bot dimensions perfectly utilizing AxiomCore.
      *
@@ -325,12 +342,12 @@ trait EpicEngine
      *   - 🤖 BOT DIMENSION          : Telegram/Bale/Rubika — Webhook or LongPolling.
      *
      * Return semantics:
-     *   - `User`  → identity successfully resolved (real Eloquent model so Spatie reads roles/permissions).
+     *   - `Authenticatable`  → identity successfully resolved (real Eloquent model so Spatie reads roles/permissions).
      *   - `null`  → Ghost / Unauthenticated caller.
      *
-     * @return User|null
+     * @return Authenticatable|null
     */
-    protected function resolveQuantumUser(): ?User
+    public function resolveQuantumUser(): ?Authenticatable
     {
         // ─────────────────────────────────────────────────────────────
         // 1. WEB / MINI-APP DIMENSION (دنیای وب / WebApp):
@@ -385,6 +402,24 @@ trait EpicEngine
             }
         }
 
+        // ── TEST HOOK via JackPoint (zero cost in production — fires only if a listener is registered) ──
+        /****$virtualUser = JackPoint::transform(
+            'quantum.user.resolve',
+            null,   // default: no virtual user
+            $this
+        );
+        if ($virtualUser !== null) {
+            return $virtualUser; // VirtualIdentity از KIllusionist
+        *****/
+
+        // Allow Custom host apps to inject a synthetic/mocked user identity
+        if ($this->customUserResolver !== null) {
+            $resolved = ($this->customUserResolver)($this);
+            if ($resolved !== null) {
+                return is_object($resolved) ? clone $resolved : $resolved;
+            }
+        }
+
         // ─────────────────────────────────────────────────────────────
         // 2. BOT DIMENSION: Direct processing (Telegram/Bale/Rubika — Webhook or LongPolling)
         //    Here there is no HTTP Request context inside the trait,
@@ -410,11 +445,40 @@ trait EpicEngine
             // We `clone` so callers can't accidentally mutate a shared/cached model
             // that may be reused across the pipeline (webhook retries, parallel jobs, ...).
             if (method_exists(User::class, 'findByQuantumId')) {
-                return clone User::findByQuantumId($platform, $senderId);
+                // Safely guard against null return before cloning in PHP 8.2+
+                $foundUser = User::findByQuantumId($platform, $senderId);
+                return $foundUser ? (clone $foundUser) : null;
             }
         }
 
         return null; // Ghost / Guest / Unauthenticated
+    }
+
+    /**
+     * Resolve the authenticated User across Web ⇄ Bot dimensions.
+     * Canonical accessor for #[EmFilter] role gates, parameter resolvers, and
+     * any filter that needs Spatie roles without duplicating resolveQuantumUser().
+    */
+    public function resolvedUser(): ?\Illuminate\Contracts\Auth\Authenticatable
+    {
+        return $this->resolveQuantumUser();
+    }
+
+    /**
+     * Custom user resolver callback primarily used by KIllusionist test harness
+     * or custom stateless auth pipelines.
+     *
+     * @var (\Closure(self): mixed)|null
+    */
+    protected ?Closure $customUserResolver = null;
+
+    /**
+     * Register a custom user resolver for deterministic DX testing or custom auth drivers.
+     */
+    public function resolveUsersUsing(?Closure $resolver): static
+    {
+        $this->customUserResolver = $resolver;
+        return $this;
     }
 
     /**
@@ -585,29 +649,49 @@ trait EpicEngine
         //    Guests: if there is no user, they cannot carry a blocked role,
         //    so they sail past this check and fall through to the Access logic.
         // ═══════════════════════════════════════════════════════════════
-        if ($hasBlock && $user) {
-            // Sanity: Block parsing needs Spatie's API just like Access does.
-            if (!method_exists($user, 'hasAnyRole')) {
-                throw new RuntimeException(
-                    "Krubot Architect Error: The User model MUST use \\Spatie\\Permission\\Traits\\HasRoles to parse #[Block] attributes."
-                );
+        if ($hasBlock) {
+
+            // Resolve uniform string identity from either the hydrated User model or the raw inbound senderId
+            $rawSenderId = (string) ($this->senderId() ?? '');
+            $userKey = ($user && is_object($user) && method_exists($user, 'quantumIdentityKey'))
+                ? (string) $user->quantumIdentityKey() // uniform string comparison
+                : $rawSenderId;
+
+            $normalizedBlockIds = array_map('strval', (array) $route->blockUserIds);
+
+            // 1. Block by User ID now works EVEN IF the user has no any database record ($user === null)
+            $blockedById = !empty($normalizedBlockIds) && (
+                ($userKey !== '' && in_array($userKey, $normalizedBlockIds, true))
+                || ($rawSenderId !== '' && in_array($rawSenderId, $normalizedBlockIds, true))
+            );
+
+            // 2. Block by Role / Permission when an authenticated or simulated user entity exists
+            $blockedByRole = false;
+
+            if($user) {
+
+                // Sanity: Block parsing needs Spatie's API just like Access does.
+                if (!method_exists($user, 'hasAnyRole')) {
+                    throw new RuntimeException(
+                        "Krubot Architect Error: The User model MUST use \\Spatie\\Permission\\Traits\\HasRoles to parse #[Block] attributes."
+                    );
+                }
+
+                // Check both roles AND permissions — a "banned" could live in either store.
+                $blockedByRole = !empty($route->blockRoles)
+                    && ($user->hasAnyRole((array) $route->blockRoles)
+                        || $user->hasAnyPermission((array) $route->blockRoles));
+
+                // Check Blocked By User_ID
+                $blockedById = !empty($route->blockUserIds)
+                    && in_array($userKey, (array) $route->blockUserIds, true); // fast-strict!
             }
-
-            $userKey = $user->quantumIdentityKey();   // uniform string comparison
-
-            // Check both roles AND permissions — a "banned" could live in either store.
-            $blockedByRole = !empty($route->blockRoles)
-                && ($user->hasAnyRole((array) $route->blockRoles)
-                    || $user->hasAnyPermission((array) $route->blockRoles));
-
-            // Check Blocked By User_ID
-            $blockedById = !empty($route->blockUserIds)
-                && in_array($userKey, (array) $route->blockUserIds, true); // fast-strict!
 
             if ($blockedByRole || $blockedById) {
                 $this->abortAccess('blocked', $message);
                 return false; // IDE hint; abortAccess already short-circuits upstream.
             }
+
         }
 
         // ═══════════════════════════════════════════════════════════════
@@ -770,7 +854,9 @@ trait EpicEngine
         }
 
         // BOT PATH: Inline translated reply short-circuits upstream as designed ; never emit HTTP 401/403 for webhooks.
-        $this->reply(__($botLangKey[$type] ?? 'krubot.auth.forbidden_bot', [], $lang))->send();
+        $explantion = __($botLangKey[$type] ?? 'krubot.auth.forbidden_bot', [], $lang);
+        $this->reply($explantion)->send();
+        JackPoint::fire('routing.access.denied', $message, $explantion);
     }
 
     /**
@@ -917,7 +1003,8 @@ trait EpicEngine
 
         // [VIPER'S GIFT] O(1) performance for duplicate checks. Vastly superior to O(n) in_array.
         if (isset($this->integratedNexuses[$className])) {
-            return;
+            /// return;
+            throw new NexusIntegrationException("Nexus [{$className}] is already integrated.");
         }
 
         // =========================================================================
@@ -939,10 +1026,15 @@ trait EpicEngine
         $veto = JackPoint::fire('nexus.integrating', $className, $this);
         if ($veto === false) return;
 
+        // ذخیره ارجاع مطمئن به Reflection کلاس پیش از ورود به حلقه متدها
+        $reflection = null;
+
         try {
+
+            $reflection = new ReflectionClass($className);
+
             // 🧠 The Magic: Get everything instantly! Build the Manifest ONCE per worker lifecycle.
             if (!isset(self::$nexusManifestCache[$className])) {
-                $reflection = new ReflectionClass($className);
                 if (!$reflection->isInstantiable()) return;
 
                 $manifest = ['class_attributes' => [], 'methods' => []];
@@ -951,7 +1043,8 @@ trait EpicEngine
                 $manifest['class_attributes'] = [
                     Name::class       => $reflection->getAttributes(Name::class),
                     Middleware::class => $reflection->getAttributes(Middleware::class),
-                    WebApp::class     => $reflection->getAttributes(WebApp::class),         // ✨ NEW
+                    WebApp::class     => $reflection->getAttributes(WebApp::class),         // ✨ NEW                    
+                    EmFilter::class   => $reflection->getAttributes(EmFilter::class),       // ⚡ RC.9: class-level EmFilter (AND-prepended to every route in this Nexus)
                     RestrictTo::class => $reflection->getAttributes(RestrictTo::class),     // ✨ NEW
                     ForceJoin::class  => $reflection->getAttributes(ForceJoin::class),
                     Validate::class   => $reflection->getAttributes(Validate::class),
@@ -997,8 +1090,9 @@ trait EpicEngine
                     $methodName = $method->getName();
 
                     $manifest['methods'][$methodName] = [
-                        Middleware::class => $method->getAttributes(Middleware::class),
                         Name::class       => $method->getAttributes(Name::class),
+                        Middleware::class => $method->getAttributes(Middleware::class),
+                        EmFilter::class   => $method->getAttributes(EmFilter::class),       // ⚡ RC.9 Feature: IS_REPEATABLE + compiled once at boot into Route::$enchasedEmFilters
                         OnCommand::class  => $method->getAttributes(OnCommand::class),
                         OnText::class     => $method->getAttributes(OnText::class),
                         OnRegEx::class    => $method->getAttributes(OnRegEx::class),
@@ -1175,7 +1269,8 @@ trait EpicEngine
 
             // 🚫 THE BLOCK GATEKEEPER'S REPORT (CLASS-LEVEL) 🚫
             // The Architect reads the class-level vetoes from the Block gatekeeper.
-            $nexusBlockRoles = [];
+            $nexusBlockRoles   = [];
+            $nexusBlockUserIds = [];
             foreach ($manifest['class_attributes'][Block::class] ?? [] as $blockAttr) {
                 /** @var \KrubiK\Attributes\Block $instance */
                 $instance = $blockAttr->newInstance();
@@ -1196,11 +1291,14 @@ trait EpicEngine
             $nexusForceJoinFailMessage = null; // <- Variable to hold CLASS-level message
             foreach (($manifest['class_attributes'][ForceJoin::class] ?? []) as $forceJoinAttr) {
 
+                /** @var \KrubiK\Attributes\ForceJoin $instance */
+                $instance = $forceJoinAttr->newInstance();
+
                 // ForceJoin attribute is designed to be IS_REPEATABLE. We merge channels from all instances.
                 // The attribute's constructor has already unified and cleaned its own data.
                 $nexusForceJoinChannels = array_merge(
                     $nexusForceJoinChannels,
-                    $forceJoinAttr->newInstance()->channels
+                    $instance->channels
                 );
 
                 // If a fail message is set, it overrides any previous one found at the CLASS level.
@@ -1221,6 +1319,18 @@ trait EpicEngine
             }
             if (!empty($nexusAdminIds)) {
                 $nexusAdminIds = array_values(array_unique($nexusAdminIds));
+            }
+
+            // ⚡ RC.9 ── Class-level #[EmFilter] compilation ───────────────────
+            // Compiled ONCE per Nexus at boot. Zero per-update Reflection overhead.
+            // These filters are prepended to every Route in this Nexus (fast-fail gate).
+            // #[OnCommand], #[OnText], etc. remain 100% unchanged — EmFilter is additive.
+            $nexusEmFilters = [];
+            foreach ($manifest['class_attributes'][EmFilter::class] ?? [] as $emFilterAttr) {
+                $filter = $this->compileEmFilterAttribute($emFilterAttr, $reflection);
+                if ($filter !== null) {
+                    $nexusEmFilters[] = $filter;
+                }
             }
 
             if ($webAppPrefix) {
@@ -1457,8 +1567,10 @@ trait EpicEngine
                     $methodBlockRoles
                 );
                 $finalBlockRoles = array_values(array_unique($finalBlockRoles));
+
+                // Fix: Ensure class-level blocked user IDs ($nexusBlockUserIds) are merged properly
                 $finalBlockUserIds = array_merge(
-                    $nexusBlockRoles,
+                    $nexusBlockUserIds,
                     $methodBlockUserIds
                 );
                 $finalBlockUserIds = array_values(array_unique($finalBlockUserIds));
@@ -1518,9 +1630,13 @@ trait EpicEngine
                 $methodForceJoinChannels = [];
                 $methodForceJoinFailMessage = null; // <- Variable to hold METHOD-level message
                 foreach ($attributesMap[ForceJoin::class] ?? [] as $forceJoinAttr) {
+
+                    // Convert the ReflectionAttribute to an instance of the ForceJoin class
+                    $instance = $forceJoinAttr->newInstance();
+
                     $methodForceJoinChannels = array_merge(
                         $methodForceJoinChannels,
-                        $forceJoinAttr->newInstance()->channels
+                        $instance->channels
                     );
 
                     // The method's message is king. If set, it's the one we'll use.
@@ -1542,6 +1658,30 @@ trait EpicEngine
                 $finalForceJoinFailMessage = $methodForceJoinFailMessage ?? $nexusForceJoinFailMessage;
 
                 $handlerCallback = [$className, $methodName];
+
+                // ⚡ RC.9 ── Method-level #[EmFilter] compilation ──────────────
+                // Compiled ONCE per method at boot; never per-update.
+                // All descriptors in each attribute are AND-chained.
+                // Multiple #[EmFilter(...)] attributes on one method are also AND-chained.
+                // Result: [nexus_class_filters... , method_filters...] — AND semantics in dispatch.
+                // Original #[OnCommand]/#[OnText]/#[OnRegEx]/#[Receive]/etc. are UNTOUCHED.
+                $methodEmFilters = [];
+                foreach ($attributesMap[EmFilter::class] ?? [] as $emFilterAttr) {
+                    $filter = $this->compileEmFilterAttribute($emFilterAttr, $reflection);
+                    if ($filter !== null) {
+                        $methodEmFilters[] = $filter;
+                    }
+                }
+                // class-level prepended first → fast-fail for whole Nexus
+                // method-level appended after → per-route refinement
+                $enchasedEmFilters = array_merge($nexusEmFilters, $methodEmFilters);
+
+                // ⚡ Register once per method into the central O(1) $this->compiledMethodFilters hyper-property
+                $handlerId = implode('::', $handlerCallback); /// $reflection->getName() . '::' . ($reflection->getMethod($methodName)->getName());
+                if ($enchasedEmFilters !== []) {
+                    $this->registerCompiledMethodFilters($handlerId, $enchasedEmFilters);
+                }
+                // ─────────────────────────────────────────────────────────────
 
                 // -------------------------------------------------------------
                 // PHASE D: Route Identification & Configuration
@@ -1571,7 +1711,9 @@ trait EpicEngine
                     'handlerCallback',
                     'className',
                     'manifest',
-                    'reflection'
+                    'reflection',
+                    'handlerId',
+                    'enchasedEmFilters'   // ⚡ RC.9: compiled #[EmFilter] AND-chain for all this method's routes;
                 );
 
                 // Step D.1: Dynamic Parameter Discovery & Pattern Enrichment Closure 🧠
@@ -1588,45 +1730,68 @@ trait EpicEngine
                  * foreach ($method->getAttributes(OnText::class) as $attribute) { ... }
                  */
 
-                foreach ($attributesMap[OnCommand::class] ?? [] as $attr) {
-                    $this->configureRoute($this->onCommand($attr->newInstance()->command, $handlerCallback), $routeConfig);
-                }
+                $hasExplicitRouteAttribute = false;
 
-                foreach ($attributesMap[OnText::class] ?? [] as $attr) {
-                    $this->configureRoute($this->onText($attr->newInstance()->pattern, $handlerCallback), $routeConfig);
-                }
+                // 1. Standard Explicit Route Attributes (#[OnCommand], #[OnText], #[OnRegEx], etc.)
 
-                foreach ($attributesMap[OnRegEx::class] ?? [] as $attr) {
-                    $pattern = $attr->newInstance()->pattern;
-                    if (!preg_match('/^\/.*\/[a-zA-Z]*$/', $pattern)) {
-                        $pattern = '/' . $pattern . '/';
+                if (!empty($attributesMap[OnCommand::class])) {
+                    $hasExplicitRouteAttribute = true;
+                    foreach ($attributesMap[OnCommand::class] as $attr) {
+                        $this->configureRoute($this->onCommand($attr->newInstance()->command, $handlerCallback), $routeConfig);
                     }
-                    $this->configureRoute($this->onText($pattern, $handlerCallback), $routeConfig);
+                }
+
+                if (!empty($attributesMap[OnText::class])) {
+                    $hasExplicitRouteAttribute = true;
+                    foreach ($attributesMap[OnText::class] as $attr) {
+                        $this->configureRoute($this->onText($attr->newInstance()->pattern, $handlerCallback), $routeConfig);
+                    }
+                }
+
+                if (!empty($attributesMap[OnRegEx::class])) {
+                    $hasExplicitRouteAttribute = true;
+                    foreach ($attributesMap[OnRegEx::class] as $attr) {
+                        $pattern = $attr->newInstance()->pattern;
+                        if (!preg_match('/^\/.*\/[a-zA-Z]*$/', $pattern)) {
+                            $pattern = '/' . $pattern . '/';
+                        }
+                        $this->configureRoute($this->onRegEx($pattern, $handlerCallback), $routeConfig);
+                    }
                 }
 
                 // Handle #[Receive] Attribute 👁️
-                foreach ($attributesMap[Receive::class] ?? [] as $instance) {
-                    // Extract the types (it can be string or array in the Attribute)
-                    $targetTypes = $instance->frequency; 
-                    
-                    // The onType method natively supports both string and array returns
-                    $resultingRoutes = $this->onType($targetTypes, $handlerCallback);
-                    
-                    // If it returned an array of Routes (multi-type), configure all of them
-                    if (is_array($resultingRoutes)) {
-                        foreach ($resultingRoutes as $r) $this->configureRoute($r, $routeConfig);
-                    } else {
-                        $this->configureRoute($resultingRoutes, $routeConfig);
+                if (!empty($attributesMap[Receive::class])) {
+                    $hasExplicitRouteAttribute = true;
+                    foreach ($attributesMap[Receive::class] as $attribute) {
+
+                        // Convert the ReflectionAttribute to an instance of the Receive class
+                        $instance = $attribute->newInstance();
+
+                        // Extract the types (it can be string or array in the Attribute)
+                        $targetTypes = $instance->frequency; 
+                        
+                        // The onType method natively supports both string and array returns
+                        $resultingRoutes = $this->onType($targetTypes, $handlerCallback);
+                        
+                        // If it returned an array of Routes (multi-type), configure all of them
+                        if (is_array($resultingRoutes)) {
+                            foreach ($resultingRoutes as $r) $this->configureRoute($r, $routeConfig);
+                        } else {
+                            $this->configureRoute($resultingRoutes, $routeConfig);
+                        }
                     }
                 }
 
                 // ✨ NEW: Handle #[OnInlineQuery] Attribute ⚡️
-                foreach ($attributesMap[OnInlineQuery::class] ?? [] as $attr) {
-                    /** @var \KrubiK\Attributes\OnInlineQuery $instance */
-                    $instance = $attr->newInstance();
-                    // We call our new, intelligent public method.
-                    // This keeps the logic centralized and the scanner clean.
-                    $this->configureRoute($this->onInlineQuery($instance->pattern, $handlerCallback), $routeConfig);
+                if (!empty($attributesMap[OnInlineQuery::class])) {
+                    $hasExplicitRouteAttribute = true;
+                    foreach ($attributesMap[OnInlineQuery::class] as $attr) {
+                        /** @var \KrubiK\Attributes\OnInlineQuery $instance */
+                        $instance = $attr->newInstance();
+                        // We call our new, intelligent public method.
+                        // This keeps the logic centralized and the scanner clean.
+                        $this->configureRoute($this->onInlineQuery($instance->pattern, $handlerCallback), $routeConfig);
+                    }
                 }
 
                 // ✨ NEW: Handle #[Fallback] Attribute (Global)
@@ -1656,69 +1821,107 @@ trait EpicEngine
                     );
                 }
 
-                foreach ($attributesMap[Action::class] ?? [] as $attr) {
-                    // ⚡ [FIXED]: Action uses 'name' not 'command'.
-                    $this->configureRoute($this->onAction($attr->newInstance()->name, $handlerCallback), $routeConfig); 
+                if (!empty($attributesMap[Action::class])) {
+                    $hasExplicitRouteAttribute = true; // @Todo: Really... ???
+                    foreach ($attributesMap[Action::class] as $attr) {
+                        // ⚡ [FIXED]: Action uses 'name' not 'command'.
+                        $this->configureRoute($this->onAction($attr->newInstance()->name, $handlerCallback), $routeConfig); 
+                    }
                 }
 
                 // ✨ NEW: Handle #[WebApp] Attribute (IS_REPEATABLE / multi-url mapping)
-                foreach ($attributesMap[WebApp::class] ?? [] as $attrInstance) {
-                    /** @var \App\Attributes\WebPage $instance */
-                    $instance = $attrInstance->newInstance();
-                    $path = $instance->path;
-                    $methods = $instance->methods;
+                if (!empty($attributesMap[WebApp::class])) {
+                    $hasExplicitRouteAttribute = true;
+                    foreach ($attributesMap[WebApp::class] as $attr) {
 
-                    $route = $this->onWebApp($path, $handlerCallback, $methods);
+                        /** @var \App\Attributes\WebPage $instance */
+                        $instance = $attr->newInstance();
+                        $path = $instance->path;
+                        $methods = $instance->methods;
 
-                    // ✨ DECREE OF ENRICHMENT: Transfer the flag from attribute to Route instance.
-                    $route->autoEnrichPattern = $instance->autoEnrich;
+                        $route = $this->onWebApp($path, $handlerCallback, $methods);
 
-                    // Read policy from the specific attribute data and pass it to the _configureRoute closure
-                    $routeSpecificAccessPolicy = $instance->getAccessPolicy();
-                    $this->configureRoute($route, $routeConfig, $routeSpecificAccessPolicy);
+                        // ✨ DECREE OF ENRICHMENT: Transfer the flag from attribute to Route instance.
+                        $route->autoEnrichPattern = $instance->autoEnrich;
+
+                        // Read policy from the specific attribute data and pass it to the _configureRoute closure
+                        $routeSpecificAccessPolicy = $instance->getAccessPolicy();
+
+                        $this->configureRoute($route, $routeConfig, $routeSpecificAccessPolicy);
+                    }
                 }
 
                 // ✨ NEW: Handle Register WebPage Routes (IS_REPEATABLE / multi-url mapping)
-                foreach ($attributesMap[WebPage::class] ?? [] as $attr) {
-                    /** @var \App\Attributes\WebPage $instance */
-                    $instance = $attr->newInstance();
-                    $finalPath = $this->resolveRelativePathName($instance->path ?? $instance->name, $webAppPrefix); // Smart Path Resolution: Prepend prefix if path is relative (starts with '.')
-                    
-                    $route = $this->onWebPage($finalPath, $handlerCallback, ['methods' => $instance->methods]);
+                if (!empty($attributesMap[WebPage::class])) {
+                    $hasExplicitRouteAttribute = true;
+                    foreach ($attributesMap[WebPage::class] as $attr) {
 
-                    // ✨ DECREE OF ENRICHMENT: Transfer the flag from attribute to Route instance.
-                    $route->autoEnrichPattern = $instance->autoEnrich;
+                        /** @var \App\Attributes\WebPage $instance */
+                        $instance = $attr->newInstance();
+                        $finalPath = $this->resolveRelativePathName($instance->path ?? $instance->name, $webAppPrefix); // Smart Path Resolution: Prepend prefix if path is relative (starts with '.')
+                        
+                        $route = $this->onWebPage($finalPath, $handlerCallback, ['methods' => $instance->methods]);
 
-                    // Apply name if it exists, relative to nexus prefix
-                    $finalName = $instance->name ? $this->resolveRelativePathName($instance->name, $nexusNamePrefix) : null;
-                    if ($finalName)
-                        $route->name($finalName);
+                        // ✨ DECREE OF ENRICHMENT: Transfer the flag from attribute to Route instance.
+                        $route->autoEnrichPattern = $instance->autoEnrich;
 
-                    // Read policy from the specific attribute data and pass it to the _configureRoute closure
-                    $routeSpecificAccessPolicy = $instance->getAccessPolicy();
-                    $this->configureRoute($route, $routeConfig, $routeSpecificAccessPolicy);
+                        // Apply name if it exists, relative to nexus prefix
+                        $finalName = $instance->name ? $this->resolveRelativePathName($instance->name, $nexusNamePrefix) : null;
+                        if ($finalName)
+                            $route->name($finalName);
+
+                        // Read policy from the specific attribute data and pass it to the _configureRoute closure
+                        $routeSpecificAccessPolicy = $instance->getAccessPolicy();
+
+                        $this->configureRoute($route, $routeConfig, $routeSpecificAccessPolicy);
+                    }
                 }
 
                 // ✨ NEW: Handle Register WebAction Routes (IS_REPEATABLE / multi-url mapping)
-                foreach ($attributesMap[WebAction::class] ?? [] as $attr) {
-                    /** @var \KrubiK\Attributes\WebAction $instance */
-                    $instance = $attr->newInstance();
-                    $finalPath = $this->resolveRelativePathName($instance->getName(), $webAppPrefix); // Smart Path Resolution: Prepend prefix if path is relative (starts with '.')
-                    
-                    $route = $this->onWebAction($finalPath, $handlerCallback, $instance->getMethods(), ['description' => $instance->getDescription()]);
+                if (!empty($attributesMap[WebAction::class])) {
+                    $hasExplicitRouteAttribute = true;
+                    foreach ($attributesMap[WebAction::class] as $attr) {
+                        /** @var \KrubiK\Attributes\WebAction $instance */
+                        $instance = $attr->newInstance();
+                        $finalPath = $this->resolveRelativePathName($instance->getName(), $webAppPrefix); // Smart Path Resolution: Prepend prefix if path is relative (starts with '.')
+                        
+                        $route = $this->onWebAction($finalPath, $handlerCallback, $instance->getMethods(), ['description' => $instance->getDescription()]);
 
-                    // ✨ DECREE OF ENRICHMENT: Transfer the flag from attribute to Route instance.
-                    $route->autoEnrichPattern = $instance->autoEnrich;
+                        // ✨ DECREE OF ENRICHMENT: Transfer the flag from attribute to Route instance.
+                        $route->autoEnrichPattern = $instance->autoEnrich;
 
-                    // Apply name if it exists, relative to nexus prefix
-                    $finalName = $this->resolveRelativePathName($instance->getName(), $nexusNamePrefix);
-                    if ($finalName)
-                        $route->name($finalName);
+                        // Apply name if it exists, relative to nexus prefix
+                        $finalName = $this->resolveRelativePathName($instance->getName(), $nexusNamePrefix);
+                        if ($finalName)
+                            $route->name($finalName);
 
-                    // Read policy from the specific attribute data and pass it to the _configureRoute closure
-                    $routeSpecificAccessPolicy = $instance->getAccessPolicy();
-                    $this->configureRoute($route, $routeConfig, $routeSpecificAccessPolicy);
+                        // Read policy from the specific attribute data and pass it to the _configureRoute closure
+                        $routeSpecificAccessPolicy = $instance->getAccessPolicy();
+
+                        $this->configureRoute($route, $routeConfig, $routeSpecificAccessPolicy);
+                    }
                 }
+
+                // -------------------------------------------------------------------------
+                // 4) Experimental AST-Driven Filter Route Synthesis
+                // Automatically registers routes from compiled #[EmFilter] trees ONLY when:
+                //   a) No explicit route attribute (#[OnCommand], #[OnText], #[OnRegEx], etc.) matched
+                //   b) The method actually possesses compiled #[EmFilter] instances
+                //   c) Feature flag `krubot.filters.experimental_register_routes_via_filters` is enabled
+                // -------------------------------------------------------------------------
+                if (
+                    !$hasExplicitRouteAttribute
+                    && !empty($this->compiledMethodFilters[$handlerId])
+                ) {
+                    $this->registerMethodRoutesFromTitanFilters(
+                        handlerId: $handlerId,
+                        targetAction: [$nexus, $methodName],
+                        middlewares: $finalMiddlewareStack ?? $methodMiddlewares,
+                        platformRestrictions: $finalPlatformRestrictions,
+                        routeConfigurator: fn (Route $synthesizedRoute) => $this->configureRoute($synthesizedRoute, $routeConfig)
+                    );
+                }
+
             }
 
             // ONLY After all nexuses have been scanned, resolve the priorities.
@@ -1736,7 +1939,7 @@ trait EpicEngine
             // 🔥 EVENT: nexus.failed — observability, not a crash.
             $allowReport = JackPoint::fire('nexus.failed', $className, $e, $this);
 
-            if($allowReport !== false)
+            if($allowReport !== false) {
                 // Critical Error Handling:
                 AmethystMatrix::yell("Nexus Integration Failed: The Singularity Engine encountered a critical reflection error.", [
                     'nexus_target' => $className,
@@ -1744,6 +1947,10 @@ trait EpicEngine
                     'file' => $e->getFile(),
                     'line' => $e->getLine(),
                 ]);
+            }
+
+            throw new NexusIntegrationException("Failed to integrate nexus [{$className}]: " . $e->getMessage(), 0, $e);
+
         }
     }
 
@@ -1803,17 +2010,17 @@ trait EpicEngine
                 // 2. Prime the fluent builder's chat_id from the message.
         //
         // WHY: CanSendFluentMessages::send() resolves the target via:
-        //   $targetChatId = $chatId ?? ($this->chat_id ?? null);
+        //   $targetChatId = $chatId ?? ($this->chatId ?? null);
         //   if (!$targetChatId) { $targetChatId = $this->builder_chat_id ?? throw ... }
         //
-        // $this->chat_id is the NeonVitality / fluent builder's context property —
+        // $this->chatId is the NeonVitality / fluent builder's context property —
         // it is NOT the same as $message->chat_id.  When Krubot::reply() calls
         // $this->chat($this->chatId()), chatId() returns $message->chat_id which
         // may be null if Message::fromInboundPayload() did not surface it.
         //
         // We prime all three sources from the heart DTO so send() always wins:
         //   • $message->chat_id    → chatId() accessor used by reply()/say()
-        //   • $this->chat_id       → send() source 2
+        //   • $this->chatId       → send() source 2
         //   • $this->builder_chat_id → send() source 3 (last resort)
         $heartChatId = (string) (
             $message->chat_id
@@ -1829,7 +2036,7 @@ trait EpicEngine
             $message->chat_id ??= $heartChatId;
 
             // Prime the fluent builder so send() finds it without chat() being called
-            $this->chat_id         = $heartChatId;
+            $this->chatId         = $heartChatId;
             $this->builder_chat_id = $heartChatId;
         }
         
@@ -1843,8 +2050,15 @@ trait EpicEngine
         $this->activeRoute = null;
         $this->finalResponse = null;
 
+        $this->lastActionResult = null;
+        $this->lastActionResults = [];
+
         $this->resetContextData(); // 🌋 THE ASYNC GUARDIAN: WIPE THE SLATE CLEAN! [bot->getX() && bot->setX() data]
         $this->tunnelAmethyst($message); // We Can Auto-Fill it by $this->currentMessage, but not now!
+
+        JackPoint::F()->resetSourceCache(); /// Drop the per-update source memoization vault
+        // @Todo: Check is it the best way ???
+        // @Todo: Test on Lazarus/Swoole, but I dont think it works fine async...
 
         // =========================================================================
         // 🧠 SENSORY PRE-COMPUTATION (ONCE AND FOR ALL ROUTES)
@@ -1855,7 +2069,7 @@ trait EpicEngine
         [$routingType, $routingPayload, $actionParams, $envelopeSignal, $contentSignal] = $this->resolveRoutingSignal($message);
 
         // Early exit if no signal and no fallback handler exists.
-        if ($routingType === self::RT_NONE && !$this->fallbackHandler) {
+        if ($routingType === RouteMeta::TYPE_NONE && !$this->fallbackHandler) {
             $this->tunnelAmethyst();
             return;
         }
@@ -1871,27 +2085,30 @@ trait EpicEngine
         $isSmartRoute = false; // Optimization Flag
         $isSmartRouteCandidate = false;
 
+        $finalHandler = null;
+        $finalHandlers = [];
+
         // The core of "The Great Filter". Defines which route types are valid for each signal.
         $allowedMatches = [
             // A text signal can match text, command, or regex routes.
-            self::RT_TEXT         => [self::RT_TEXT, self::RT_COMMAND, self::RT_REGEX],
+            RouteMeta::TYPE_TEXT         => [RouteMeta::TYPE_TEXT, RouteMeta::TYPE_COMMAND, RouteMeta::TYPE_REGEX],
 
             // AN ACTION SIGNAL (from a callback_button OR web_app_data) can match a
             // standard button Action or a WebAction. THIS IS OUR UNIFIED HIGHWAY.
-            self::RT_ACTION       => [self::RT_ACTION, self::RT_WEB_ACTION],
+            RouteMeta::TYPE_ACTION       => [RouteMeta::TYPE_ACTION, RouteMeta::TYPE_WEB_ACTION],
 
             // ✨ NEW: An Inline Query signal can ONLY match an Inline Query route.
-            self::RT_INLINE       => [self::RT_INLINE],
+            RouteMeta::TYPE_INLINE       => [RouteMeta::TYPE_INLINE],
 
             // A message type signal (photo, video) matches type routes.
-            self::RT_SIGNAL         => [self::RT_SIGNAL],
+            RouteMeta::TYPE_SIGNAL         => [RouteMeta::TYPE_SIGNAL],
 
             // A direct Web Request signal can match a WebPage or a WebAction.
             // This is for direct browser/AJAX calls to Laravel.
-            self::RT_WEB          => [self::RT_WEB_APP, self::RT_WEB_PAGE, self::RT_WEB_ACTION],  // A generic  WebApp signal can match ANY web route type        
+            RouteMeta::TYPE_WEB          => [RouteMeta::TYPE_WEB_APP, RouteMeta::TYPE_WEB_PAGE, RouteMeta::TYPE_WEB_ACTION],  // A generic  WebApp signal can match ANY web route type        
 
-            /// self::RT_WEB_APP_DATA => [self::RT_WEB_ACTION], // But Data from JS `[TG||Bl].WebApp.sendData()` should trigger a WebAction
-            /// self::RT_WEB_ACTION   => [self::RT_WEB_ACTION],
+            /// RouteMeta::TYPE_WEB_APP_DATA => [RouteMeta::TYPE_WEB_ACTION], // But Data from JS `[TG||Bl].WebApp.sendData()` should trigger a WebAction
+            /// RouteMeta::TYPE_WEB_ACTION   => [RouteMeta::TYPE_WEB_ACTION],
         ];
 
         // This line finds the valid route types for the given signal.
@@ -1915,7 +2132,7 @@ trait EpicEngine
             $isSmartRouteCandidate = ($routeItem instanceof Route);
             $attributes = $isSmartRouteCandidate ? $routeItem->getAttributes() : ($routeItem['attributes'] ?? []);
             $routeTypeAttribute = $isSmartRouteCandidate ? $routeItem->type : ($attributes['_route_type'] ?? null);
-            $routeTypeAttribute ??= self::RT_TEXT;
+            $routeTypeAttribute ??= RouteMeta::TYPE_TEXT;
 
             // ⚡️ GREAT FILTER ⚡️
             // If the route's type is not in the list of valid types for the current signal, skip it instantly.
@@ -1992,7 +2209,7 @@ trait EpicEngine
             // STRATEGY 2: [NEW] PARAMETERIZED WEB PATH MATCHER (CURLY BRACE NOTATION)
             // It runs ONLY for web signals on patterns that contain in-url parameters.
             // It is now the primary engine for WebApp/WebAction routes.
-            elseif ($routingType === self::RT_WEB) {
+            elseif ($routingType === RouteMeta::TYPE_WEB) {
                 // حذف پیشوندهای مربوط به وب
                 $webPrefixes = ['WAPP::', 'WACT::'];
                 $cleanPattern = $pattern;
@@ -2019,7 +2236,7 @@ trait EpicEngine
             }
             // Strategy 3: NEW ✨ INLINE QUERY MATCH (HYPER-OPTIMIZED) ✨
             // This block will only be evaluated if the Great Filter passed an RT_INLINE_QUERY signal.
-            elseif ($routeTypeAttribute === self::RT_INLINE) {
+            elseif ($routeTypeAttribute === RouteMeta::TYPE_INLINE) {
                 // Case A: Catch-all route. Matches any inline query.
                 if ($pattern === '__ANY__') {
                     $isMatch = true;
@@ -2041,7 +2258,7 @@ trait EpicEngine
 
                 // 1. Get the strategy flag injected into the Route during definition in onType().
                 // This is the "Strategy-Aware Route" Concept in Action.
-                $useEnvelopeStrategy = $route->getAttribute('_signal_class', false);
+                $useEnvelopeStrategy = $attributes['_signal_class'] ?? false;
 
                 // 2. Select the correct, pre-computed signal based on the route's own preference.
                 $detectedMediaType = $useEnvelopeStrategy ? $envelopeSignal : $contentSignal;
@@ -2054,13 +2271,38 @@ trait EpicEngine
                     $isMatch = true;
                 }
             }
-            // Strategy 5: Parameterized Match (e.g., "/cmd {param}")
-            // Optimization: `str_contains` is significantly faster than `preg_match` for pre-check.
-            elseif (str_contains($pattern, '{') && str_contains($pattern, '}')) {
+            // Strategy 5: Explicit Regex Match (Power User)
+            // Heuristic: Starts/Ends with slash "/" and length > 2 (to avoid empty "//")
+            elseif (
+                $routeTypeAttribute === RouteMeta::TYPE_REGEX &&
+                str_starts_with($pattern, '/') && str_ends_with($pattern, '/') &&
+                strlen($pattern) > 2
+            ) {
+
+                if (@preg_match($pattern, $text, $m) === 1) {
+                    $isMatch = true;
+                    // Extract named groups if exist, otherwise use positional matches (slicing off full match)
+                    $named = array_filter($m, 'is_string', ARRAY_FILTER_USE_KEY);
+                    $matches = !empty($named) ? $named : array_slice($m, 1);
+                }
+
+            } 
+            // Strategy 6: Parameterized Match (e.g., "/cmd {param}")
+            // Optimization: `str_contains` is significantly faster than `preg_match` for pre-check and avoids invoking PCRE on static routes.
+            elseif (false && false && str_contains($pattern, '{') && str_contains($pattern, '}')) {
                 // Escape literals, then convert {param} to Named Group (?<param>.*?)
                 // We strictly expect Start(^) and End($) anchors.
                 $safePattern = preg_quote($pattern, '/');
-                $regex = '/^' . preg_replace('/\\\{(\w+)\\\}/', '(?<$1>.*?)', $safePattern) . '$/iu';
+
+                // Use preg_replace_callback to safely construct the Named Group name
+                // It ensures the name starts with 'p_' if the user-defined param starts with a digit.
+                $regex = '/^' . preg_replace_callback('/\\\{(\w+)\\\}/', static function ($matches) {
+                    $name = $matches[1];
+                    // If the name starts with a digit, prefix it to comply with PCRE rules
+                    $safeName = (preg_match('/^\d/', $name)) ? 'p_' . $name : $name;
+                    return "(?<$safeName>.*?)";
+                }, $safePattern) . '$/iu';                
+                ///$regex = '/^' . preg_replace('/\\\{(\w+)\\\}/', '(?<$1>.*?)', $safePattern) . '$/iu';
                 
                 if (preg_match($regex, $text, $m)) {
                     $isMatch = true;
@@ -2068,16 +2310,36 @@ trait EpicEngine
                     $matches = array_filter($m, 'is_string', ARRAY_FILTER_USE_KEY);
                 }
             }
-            // Strategy 6: Explicit Regex Match (Power User)
-            // Heuristic: Starts/Ends with slash "/" and length > 2 (to avoid empty "//")
-            elseif (str_starts_with($pattern, '/') && str_ends_with($pattern, '/') && strlen($pattern) > 2) {
-                if (preg_match($pattern, $text, $m)) {
+
+            // Strategy 6: High-Performance Parameterized Match (e.g., "/cmd {param}")
+            // Fast-bail check: `strpos` avoids invoking regex engine overhead for static routes
+            elseif (strpos($pattern, '{') !== false && strpos($pattern, '}') !== false) {
+                // Step 1: Escape literals using '~' as delimiter to avoid escaping forward slashes in route paths
+                $safePattern = preg_quote($pattern, '~');
+
+                // Step 2: Single-pass atomic replacement converting placeholders into strictly valid named groups.
+                // Enforcing [a-zA-Z_]\w* eliminates the need for expensive callback sanitization and prevents invalid PCRE group identifiers.
+                $regex = '~^' . preg_replace(
+                    '/\\\{([a-zA-Z_]\w*)\\\}/',
+                    '(?P<$1>.*?)',
+                    $safePattern
+                ) . '$~sDu';
+
+                // Step 3: Strict comparison (=== 1) ensures safe execution and prevents false-positive matching on PCRE errors
+                if (preg_match($regex, $text, $rawMatches) === 1) {
                     $isMatch = true;
-                    // Extract named groups if exist, otherwise use positional matches (slicing off full match)
-                    $named = array_filter($m, 'is_string', ARRAY_FILTER_USE_KEY);
-                    $matches = !empty($named) ? $named : array_slice($m, 1);
+
+                    // Step 4: Extract purely string-keyed variables for Clean Dependency Injection
+                    // In-place associative filter avoiding extra function invocation overhead
+                    $matches = [];
+                    foreach ($rawMatches as $key => $value) {
+                        if (is_string($key)) {
+                            $matches[$key] = $value;
+                        }
+                    }
                 }
-            } 
+            }
+
 
             // --- D) MATCH CONFIRMATION ---
             if ($isMatch) {
@@ -2097,6 +2359,49 @@ trait EpicEngine
                         {
                             continue; // silent veto — همان فلسفه Guardها
                         }
+
+                        // ⚡ RC.9 ── EmFilter AND-chain evaluation ─────────────────────────
+                        // Runs AFTER all other guards (platform, ForceJoin, When, ToxicOverlord).
+                        // Each filter is a compiled FilterAdaptor — zero Reflection per-update.
+                        // false → continue (try next route, preserving OR-route semantics).
+                        // array → named extra-injects collected for handler DI.
+                        // true  → pass, proceed to next filter in chain.
+                        // Original guards (#[When], #[RestrictTo], ...) are 100% unaffected.
+                        if (!empty($routeItem->enchasedEmFilters)) {
+
+                            /*** $onFilterExtraInjects = $this->runTitanFiltersOn(
+                                $routeItem->enchasedEmFilters,
+                                $message
+                            ); ****/
+
+                            // Resolve deterministic handlerId so even Closure routes get O(1) Bitmask Plan caching & Memoization
+                            $routeHandlerId = $routeItem instanceof Route
+                                ? $routeItem->resolveHandlerId()
+                                : ($routeItem->handlerId ?? (is_string($routeItem->action ?? null) ? $routeItem->action : ''));
+
+                            // ⚡ Dispatch via the Bitmask-Accelerated & Memoized $this->compiledMethodFilters Engine!
+                            $onFilterExtraInjects = $this->runCompiledMethodFilters(
+                                $routeHandlerId,
+                                $message,
+                                $routeItem->enchasedEmFilters
+                            );
+                            if ($onFilterExtraInjects === false) {
+                                // AND chain broken → silently skip this route, try next matched route.
+                                continue;
+                            }
+                            // Merge named injects from EmFilter chain into route params
+                            if ($onFilterExtraInjects !== []) {
+
+                                /// $matches = array_merge($onFilterExtraInjects, $matches);
+
+                                $matches = array_merge($matches, $onFilterExtraInjects);
+                                // قرار دادن $onFilterExtraInjects به عنوان آرگومان دوم array_merge تضمین می‌کند که مقادیر استخراج‌شده و تبدیل‌شده توسط فیلترهای هوشمند مانند F::tryFilterMap یا F::OnCommand اولویت بالاتری داشته باشند و توسط مقادیر خام بازنویسی نشوند
+
+                            }
+
+                            JackPoint::fire('route.matched', $routeItem, $message, $this);
+                        }
+                        // ──────────────────────────────────────────────────────────────────
 
                         // Lock in the route and break the loop.
                         $matchedRoute = $routeItem;
@@ -2127,7 +2432,7 @@ trait EpicEngine
         $finalRouteParams = array_merge($actionParams, $finalRouteParams);
                 
         $middlewareStack = [];
-        $finalHandler = null;
+        $finalHandlers = [];
 
         // =====================================================================
         // PHASE 2: THE COMPILER (STACK ASSEMBLY)
@@ -2150,7 +2455,7 @@ trait EpicEngine
                 // Delegate logic to the Route object. It knows how to merge Global + Local
                 // and handle 'skipGlobalMiddlewares' intelligently.
                 
-                $finalHandler = $matchedRoute->getAction();
+                $finalHandlers = $matchedRoute->getActions();
                 $middlewareStack = $matchedRoute->getMiddlewareStack($this->globalMiddlewares);
                 
             } else {
@@ -2158,7 +2463,7 @@ trait EpicEngine
                 // Manual extraction and merging.
                 
                 $routeItemArr = is_array($matchedRoute) ? $matchedRoute : ['action' => $matchedRoute];
-                $finalHandler = $routeItemArr['action'] ?? null;
+                $finalHandlers = [$routeItemArr['action'] ?? null];
                 
                 $attrs = $routeItemArr['attributes'] ?? [];
                 $routeMiddlewares = $attrs['middleware'] ?? [];
@@ -2186,11 +2491,11 @@ trait EpicEngine
 
             // An ORPHANED BUTTON CLICK was detected. Force it into the pipeline
             // so ConversationMiddleware can check if it belongs to an active conversation.
-            if ($routingType === self::RT_ACTION) {
+            if ($routingType === RouteMeta::TYPE_ACTION) {
                 // Never drop callback actions directly.
                 // The Magic Interceptor must run to let ConversationMiddleware catch it.
                 // Force global middleware pipeline so ConversationMiddleware can consume #[Action].
-                $finalHandler = static function () use ($message) {
+                $finalHandlers = [static function () use ($message) {
                     // intentional no-op
                     // This handler ideally never runs if ConversationMiddleware consumes action and does its job.
                     // ConversationMiddleware, can stop the flow here.
@@ -2200,7 +2505,7 @@ trait EpicEngine
                         "Orphaned Callback Triggered: No global route caught this. ConversationMiddleware will now inspect.", 
                         ['details' => $message, 'payload' => $message->button_id ?? 'N/A']
                     );
-                };
+                }];
                 // Force the global stack which includes ConversationMiddleware.
                 $middlewareStack = $this->globalMiddlewares;
 
@@ -2212,11 +2517,9 @@ trait EpicEngine
                 // Any other unmatched message. Check for our new fallback system.
                 // Prioritize Type-Specific Fallbacks first.
 
-                 // PHASE 2.5: DUAL-DETECTION FALLBACK RESOLUTION
+                // PHASE 2.5: DUAL-DETECTION FALLBACK RESOLUTION
                 // Executed ONLY if no specific route matched. This logic respects the developer's intent
                 // by checking for fallbacks against both Content-first and Envelope-first detection strategies.
-
-                $finalHandler = null;
 
                 // Step 1: Detect with standard priority (Content-first).
                 // This is the most common use case, e.g., fallback for any 'photo' or 'sticker'.
@@ -2257,6 +2560,9 @@ trait EpicEngine
                     $this->tunnelAmethyst(null); // clear AmethystMatrix working message entry; Then::
                     return; // End of the line. — No PIPELINE RUNNER needed for nothin!
                 }
+
+                if($finalHandler !== null)
+                    $finalHandlers = [$finalHandler];
             }
 
         }
@@ -2266,7 +2572,7 @@ trait EpicEngine
         // =====================================================================
         
         // The final destination closure that executes the current matching handler.
-        $destination = function ($bot) use ($finalHandler, $message, $finalRouteParams, $matchedRoute) {
+        $destination = function ($bot) use ($finalHandlers, $message, $finalRouteParams, $matchedRoute) {
 
             // ================================================================
             // 🛡️ VALIDATION GATE
@@ -2301,13 +2607,48 @@ trait EpicEngine
                 return null;
             }
 
-            // Execute the action with dependency injection or parameters, retrieving the raw output of destianation method.
-            $actionResult = $this->callAction($finalHandler, $message, $finalRouteParams);
+            $actionResult = null;
+            $wasResult = false;
+            foreach($finalHandlers as $_handler) {
+                if(!$_handler)
+                    continue;
+
+                // Execute the action with dependency injection or parameters, retrieving the raw output of destianation method.
+                $tmpActionResult = $this->callAction($_handler, $message, $finalRouteParams);
+
+                $unwrappedActionResult = null;
+                if($tmpActionResult instanceof Result) {
+                    $unwrappedActionResult = $tmpActionResult->unwrapOr(null);
+                    $wasResult = true;
+                }
+                else {
+                    $unwrappedActionResult = $tmpActionResult;
+                    $wasResult = false; // only Last Action Chooses the Return Type
+                }
+
+                if($tmpActionResult !== null) { /// Another Tactic:: if($unwrappedActionResult !== null) {
+
+                    // ── Testability hook (zero cost in production) ──────────────────────
+                    $this->lastActionResult = $tmpActionResult;
+                    $this->lastActionResults[] = $tmpActionResult;
+
+                    JackPoint::fire('handler.returned', $tmpActionResult, $message, $matchedRoute ?? null);
+                }
+
+                if($unwrappedActionResult === false)
+                    break;
+
+                if($unwrappedActionResult !== null)
+                    $actionResult = $unwrappedActionResult;
+            }
+
+            // Last Action Wins The Result |&| Response !
 
             if(method_exists($this, 'response')) // if HasWebInterface Trait is Loaded,
                 $this->response($actionResult); // Standardize the raw output into a clean HTTP Response object immediately, save it into ?$finalResponse.
 
-            return $actionResult;
+            // Rewrap as a Result, If it was a res...
+            return $wasResult ? Result::ok($actionResult) : $actionResult;
         };
 
         // OPTION A: LARAVEL PIPELINE (The Gold Standard)
@@ -2443,7 +2784,7 @@ trait EpicEngine
                 $existingPlaceholders = $patternPlaceholdersCache[$pattern];
             } else {
                 // Match placeholders already declared in the route pattern (e.g. {productId} or {productId?})
-                preg_match_all('/\{([a-zA-Z0-9_]+)\??\}/', $pattern, $matches);
+                preg_match_all(Route::PARAMS_REGEX, $pattern, $matches);
                 $existingPlaceholders = $matches[1] ?? [];
                 $patternPlaceholdersCache[$pattern] = $existingPlaceholders;
             }
@@ -2495,7 +2836,7 @@ trait EpicEngine
 
         } catch (ReflectionException $e) {
             // Fallback: extract placeholders from pattern directly if Reflection fails
-            preg_match_all('/\{([a-zA-Z0-9_]+)\??\}/', $pattern, $matches);
+            preg_match_all(Route::PARAMS_REGEX, $pattern, $matches);
             $route->pathParameters = $matches[1] ?? [];
         }
     }
@@ -2584,7 +2925,7 @@ trait EpicEngine
             $allPathParams = [];
 
             // Match placeholders already declared in the route pattern (e.g. {productId} or {productId?})
-            preg_match_all('/\{([a-zA-Z0-9_]+)\??\}/', $pattern, $matches);
+            preg_match_all(Route::PARAMS_REGEX, $pattern, $matches);
             $existingPlaceholders = $matches[1] ?? [];
 
             foreach ($reflectionMethod->getParameters() as $param) {
@@ -2635,7 +2976,7 @@ trait EpicEngine
 
         } catch (ReflectionException $e) {
             // Fallback: extract placeholders from pattern directly if Reflection fails
-            preg_match_all('/\{([a-zA-Z0-9_]+)\??\}/', $pattern, $matches);
+            preg_match_all(Route::PARAMS_REGEX, $pattern, $matches);
             $route->pathParameters = $matches[1] ?? [];
         }
     }
@@ -2691,6 +3032,9 @@ trait EpicEngine
 
         if(isset($attributes['route_name']))
             $this->namedRoutes[$attributes['route_name']] = $route;
+
+        // Sync Route Action ⚡
+        $route->action($handler);
         
         // Track for group chaining ($bot->group()->middleware())
         $this->registerRouteToGroup($route);
@@ -2722,6 +3066,7 @@ trait EpicEngine
         /* use (
             $routeName,
             $finalMiddlewareStack,
+            $enchasedEmFilters,
             $finalPlatformRestrictions,
             $whenGuardInstances,
             $finalAdminIds,
@@ -2733,15 +3078,26 @@ trait EpicEngine
             $finalForceJoinChannels,
             $finalForceJoinFailMessage,
             $handlerCallback,
+            handlerId,
             $className,          // ← add
             $manifest,           // ← add
             $reflection          // ← already available in outer scope
         ); */
         $methodName = is_array($handlerCallback) ? ($handlerCallback[1] ?? null) : null; // Extract method name from callback
         $methodRef = null;
+
+        // ⚡ RC.9 ── Burn compiled EmFilter AND-chain into the Route (boot-time, O(1) dispatch) ──
+        // enchasedEmFilters = [class_filters..., method_filters...] — merged in integrateNexus().
+        // Evaluated in processUpdateKernel() DURING matching (after pattern match, before handler).
+        // false from any filter → continue (next route candidate, preserving OR-route semantics).
+        // Original attributes (#[OnCommand], #[When], #[RestrictTo], ...) are fully unaffected.
+        if (!empty($enchasedEmFilters)) {
+            $route->enchasedEmFilters = $enchasedEmFilters;
+            $route->handlerId         = $handlerId ?? ($className . '::' . $methodName);
+        }
         
         // [THE BRAIN] enrichmentation central decision point. Clean, simple, and powerful.
-        if (in_array($route->type, [self::RT_WEB_APP, self::RT_WEB_PAGE, self::RT_WEB_ACTION], true)) {
+        if (in_array($route->type, [RouteMeta::TYPE_WEB_APP, RouteMeta::TYPE_WEB_PAGE, RouteMeta::TYPE_WEB_ACTION], true)) {
 
             // Dynamically discover parameter needs and enrich the Route Pattern for Route registration
             /// $this->enrichRoutePatternAndParams($route); // Apply enrichment HERE
@@ -2756,7 +3112,7 @@ trait EpicEngine
                 $this->enrichRoutePatternAndParams($route, $methodRef); /// $className, $methodName);
             } else {
                 // If enrichment is disabled, we still need to detect existing placeholders.
-                preg_match_all('/\{([a-zA-Z0-9_]+)\??\}/', $route->getPattern(), $matches);
+                preg_match_all(Route::PARAMS_REGEX, $route->getPattern(), $matches);
                 $route->pathParameters = $matches[1] ?? [];
             }
 
@@ -2869,16 +3225,108 @@ trait EpicEngine
 
         // Populate type-specific fast-lookup maps
         switch ($route->type) {
-            case self::RT_COMMAND:
+            case RouteMeta::TYPE_COMMAND:
                 $this->commandToRouteMap[trim($route->getPattern(), '/')] = $route;
                 break;
-            case self::RT_WEB_APP:
-            case self::RT_WEB_PAGE:
-            case self::RT_WEB_ACTION:
+            case RouteMeta::TYPE_WEB_APP:
+            case RouteMeta::TYPE_WEB_PAGE:
+            case RouteMeta::TYPE_WEB_ACTION:
                 // The pattern for web routes is prefixed, e.g., 'WAPP::game.dashboard'
                 $webPathKey = substr($route->getPattern(), strpos($route->getPattern(), '::') + 2);
                 $this->webPathToRouteMap[$webPathKey] = $route;
                 break;
         }
+    }
+
+    /**
+     * Ultra-DX single route finder by name.
+     * 
+     * @param string $name
+     * @return Route|null
+    */
+    public function getRouteByName(string $name): ?Route
+    {
+        if(isset($this->namedRoutes[$name]))
+            return $this->namedRoutes[$name];
+
+        foreach ($this->routes as $route) {
+            if ($route->getName() === $name) {
+                return $route;
+            }
+        }
+
+        return null;
+    }
+    
+    /**
+     * Ultra-DX Getter for routes with multi-dimensional filtering criteria.
+     * 
+     * Supports filtering by:
+     * - Name (string)
+     * - Tag (string or array of tags)
+     * - Platform (string or Platform enum)
+     * - Toxic/Bloodstream state (string cryptonKey)
+     *
+     * @param array{
+     *     name?: string,
+     *     tag?: string|array<string>,
+     *     platform?: string|\KrubiK\Enums\Platform,
+     *     extensions?: string,
+     *     access_policy?: string
+     * } $criteria Optional associative array of filters.
+     * @return array<\KrubiK\Routing\Route> Filtered array of Route instances.
+    */
+    public function getRoutes(array $criteria = []): array
+    {
+        // Early return if no criteria are supplied to maximize performance (O(1))
+        if ($criteria === []) {
+            return $this->routes;
+        }
+
+        return array_values(array_filter(
+            $this->routes,
+            static function (Route $route) use ($criteria): bool {
+                
+                // 1. Filter by Route Name
+                if (isset($criteria['name']) && $route->getName() !== $criteria['name']) {
+                    return false;
+                }
+
+                // 2. Filter by Tags (Supports single tag or multi-tag inclusion check)
+                if (isset($criteria['tag'])) {
+                    $requiredTags = (array) $criteria['tag'];
+                    foreach ($requiredTags as $tag) {
+                        if (!$route->hasTag($tag)) {
+                            return false;
+                        }
+                    }
+                }
+
+                // 3. Filter by Platform Compatibility
+                if (isset($criteria['platform'])) {
+                    $platformVal = $criteria['platform'] instanceof \KrubiK\Enums\Platform 
+                        ? $criteria['platform']->value 
+                        : (string) $criteria['platform'];
+                        
+                    if (!$route->isAllowedOn($platformVal)) {
+                        return false;
+                    }
+                }
+
+                // 4. Filter by Radioactive / Bloodstream Extension existence
+                if (isset($criteria['extensions'])) {
+                    if (!$route->isRadioactiveVia((string) $criteria['extensions'])) {
+                        return false;
+                    }
+                }
+
+                // 5. Filter by Access Policy
+                if (isset($criteria['access_policy']) && $route->getAccessPolicy() !== $criteria['access_policy']) {
+                    return false;
+                }
+
+                return true;
+            }
+        ));
     }
 }

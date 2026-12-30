@@ -52,7 +52,7 @@ use ReflectionClass;
  *
  * @author DoKtor K.
  * @link https://StoryKo.de/Krubot Official website of engine.
- * @version Krubot: ×RC.9×
+ * @version 0.9.3-RC.9
  * @license MIT
 */
 abstract class Extension implements Syringe

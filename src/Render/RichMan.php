@@ -22,7 +22,7 @@ namespace KrubiK\Render;
 | on a foundation of pure power **Far Stronger Than Anything That Came Before.**
 | Starting with Laravel 12 Capabilities.
 |
-| What you see here is the **×ReleaseCandiate v0.8×** release. Why release it now?
+| What you see here is the **×ReleaseCandiate v0.9×** release. Why release it now?
 | Because keeping this evolution a secret any longer would be a
 | betrayal to the very community it was born to serve.
 | 
@@ -145,6 +145,16 @@ use function KrubiK\Render\Helpers\{
  * seamless and nested content creation.
  * A RichMan instance is now a document in progress,
  * capable of being rendered or passed as content to other entities at any stage.
+ * 
+ * @narrative-identity  Dominic Mason
+ * @narrative-origin    The United States →> Silicon Valley 🇺🇸
+ * @narrative-gender    Yang ♂️
+ *
+ * @ethos               “E Pluribus Unum.”
+ * @ethos               “Do what you can, with what you have, where you are.”
+ * @ethos               Lead, follow, or get out of the way.”
+ * @ethos               Build a better mousetrap, and the world will beat a path to your door.
+ * @ethos               The buck stops here.
  *
  * The Universal RichMan: A Hyper-DX, fluent, and unified builder for all rich message types.
  * This ultimate class seamlessly merges the capabilities of creating both simple,
@@ -154,10 +164,14 @@ use function KrubiK\Render\Helpers\{
  * providing a single, powerful, and elegant interface for all message construction needs.
  * This class is designed to be the definitive tool for crafting expressive and structured
  * content for any modern messaging platform API.
+ * 
+ * Built to bring Joy&Memory of :::
+ * https://github.com/PolyMath-XK/TExtender :)
  *
  * @author DoKtor K.
- * @link https://StoryKo.de/Krubot Official website of engine.
- * @version Krubot: ×RC.8×
+ * @link https://StoryKo.de/Krubot Global website of Krubot ManifestorEngine.
+ * @link https://DevGX.ir/Krubot  Persian website of Krubot ManifestorEngine.
+ * @version 0.9.3-RC.9
  * @license MIT
 */
 class RichMan extends RichEntity implements Responsable // <<<< CORE CHANGE: Inheriting from the base entity.
@@ -664,7 +678,7 @@ HTML;
                     $isRtl    = $content->isRtl;
 
                     if($tryUpdateTitle)
-                        $title    = $title ?? $content->getTitle();
+                        $title    ??= $content->getTitle();
 
                 }
                 else {

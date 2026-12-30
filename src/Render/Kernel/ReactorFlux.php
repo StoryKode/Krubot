@@ -21,6 +21,18 @@ use function KrubiK\Render\Helpers\plain;
  *   $flux = ReactorFlux::charge();
  *   // ... directives / eval ...
  *   $harvestor = $flux->shutdown();
+ * 
+ * @narrative-identity  곽진혁 (Kwak Chin-hyŏk)
+ * @narrative-phonetic  Kwak Jin-hyok /ɡwak tɕin hjʌk/
+ * @narrative-origin    The North Korea 🇰🇵
+ * @narrative-gender    Yang ♂️
+ * @ethos               티끌 모아 태산 ؛; 뿌린 대로 거둔다.
+ *
+ * @author DoKtor K.
+ * @link https://StoryKo.de/Krubot Global website of Krubot ManifestorEngine.
+ * @link https://DevGX.ir/Krubot  Persian website of Krubot ManifestorEngine.
+ * @version 0.9.3-RC.9
+ * @license MIT
 */
 final class ReactorFlux
 {
@@ -102,6 +114,8 @@ final class ReactorFlux
         } finally {
             $this->cleanup();
         }
+
+        return null;
     }
 
     /**

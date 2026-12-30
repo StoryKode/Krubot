@@ -25,10 +25,11 @@ use KrubiK\Routing\Arcane\TokenClassifierTurbine;
  * @example #[Access(Role::Admin)]
  * @example #[Access('admin', 'editor')]
  * @example #[Access(Role::Admin, ['editor', 'viewer'])]
- *
+ * 
  * @author DoKtor K.
- * @link https://StoryKo.de
- * @version Krubot: ×RC.9×
+ * @link https://StoryKo.de/Krubot Global website of Krubot ManifestorEngine.
+ * @link https://DevGX.ir/Krubot  Persian website of Krubot ManifestorEngine.
+ * @version 0.9.3-RC.9
  * @license MIT
 */
 #[Attribute(Attribute::TARGET_CLASS | Attribute::TARGET_METHOD | Attribute::IS_REPEATABLE)]

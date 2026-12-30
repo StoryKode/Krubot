@@ -225,14 +225,38 @@ class OpcacheRuler
      *
      * @param string $scriptPath
      * @return bool
-     */
+    */
     public function compile(string $scriptPath): bool
     {
         if (!$this->ensureAvailability()) return false;
+        
         $realPath = realpath($scriptPath);
         if (!$realPath) return false;
+
+        // --- UPGRADE ---
+        // We need to figure out the class name from the path. This is a simple guess.
+        // For a robust solution, you might need a more complex parser.
+        // Assuming PSR-4 structure like app/Generated/Platform.php -> App\Generated\Platform
+        $className = str_replace(
+            ['/', '.php'],
+            ['\\', ''],
+            // This part needs to be adjusted based on your project structure
+            'App' . substr($realPath, strpos($realPath, 'app') + 3)
+        );
+
+        // If the class already exists in the current runtime, DO NOT try to re-compile/re-declare it.
+        // The second argument `false` is crucial for performance: it prevents the autoloader from trying to load the class.
+        if (class_exists($className, false)) {
+            // The class is already loaded. We can consider this a "success" 
+            // as the file is in memory, even if we didn't trigger the compile ourselves.
+            return true; 
+        }
+        // --- END UPGRADE ---
+
+        // If the class does not exist, it's safe to compile the file.
         return opcache_compile_file($realPath);
     }
+
 
     /**
      * Check if a specific script is cached.

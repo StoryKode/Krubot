@@ -16,10 +16,11 @@ namespace KrubiK\Attributes;
 use Attribute;
 
 /*
-* @author DoKtor K.
-* @link https://StoryKo.de
-* @version Krubot: ×RC.9×
-* @license MIT
+ * @author DoKtor K.
+ * @link https://StoryKo.de/Krubot Global website of Krubot ManifestorEngine.
+ * @link https://DevGX.ir/Krubot  Persian website of Krubot ManifestorEngine.
+ * @version 0.9.3-RC.9
+ * @license MIT
 */
 #[Attribute(Attribute::TARGET_PROPERTY | Attribute::TARGET_CLASS_CONSTANT)]
 class Lexicon

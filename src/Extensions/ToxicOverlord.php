@@ -47,6 +47,11 @@ use InvalidArgumentException;
  * ║  The O(1) Central Store — Written by JackPoint, Read by EpicEngine   ║
  * ╚══════════════════════════════════════════════════════════════════════╝
  * O(1) Central Registry — نوشته‌شده توسط JackPoint، خوانده‌شده توسط EpicEngine
+ * 
+ * @narrative-identity  Axel Grix         [Only Living Cousin of ‘Aleksei Grigorievich “BlackWire” Paukov’]
+ * @narrative-origin    The Australia 🇦🇺
+ * @narrative-gender    Yang ♂️
+ * @ethos               Fair dinkum; A place for everything and everything in its place.
  *
  * This is a zero-dependency, static-memory, O(1) registry.
  * It is intentionally NOT a Laravel service — it lives in pure PHP static
@@ -72,8 +77,9 @@ use InvalidArgumentException;
  * └─────────────────────────────────────────────────────────────┘
  *
  * @author DoKtor K.
- * @link https://StoryKo.de/Krubot Official website of engine.
- * @revision Krubot: ×RC.9×
+ * @link https://StoryKo.de/Krubot Global website of Krubot ManifestorEngine.
+ * @link https://DevGX.ir/Krubot  Persian website of Krubot ManifestorEngine.
+ * @version 0.9.3-RC.9
  * @license MIT
 */
 final class ToxicOverlord

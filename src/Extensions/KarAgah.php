@@ -21,7 +21,7 @@ namespace KrubiK\Extensions;
 | on a foundation of pure power **Far Stronger Than Anything That Came Before.**
 | Starting with Laravel 12 Capabilities.
 |
-| What you see here is the **×ReleaseCandiate v0.8×** release. Why release it now?
+| What you see here is the **×ReleaseCandiate v0.9×** release. Why release it now?
 | Because keeping this evolution a secret any longer would be a
 | betrayal to the very community it was born to serve.
 | 
@@ -49,16 +49,26 @@ use Illuminate\Support\Traits\Macroable;
  * Hope you like it :)
  *                      -Toy MaKer
  *
- * KarAgah serves as the "Recording Angel" of the BlackWire infrastructure. 
+ * @narrative-identity  کیخسرو علوی
+ * @narrative-phonetic  Keykhosrow Alavi /kej.xos.ˈɾoʊ̯ æ.læ.ˈviː/
+ * @narrative-origin    The Modern Iran 🇮🇷
+ * @narrative-gender    Yang ♂️
+ * @ethos               آن را که حساب پاک است، از محاسبه چه باک است؟
+ * @ethos               هر سخن جایی و هر نکته مکانی دارد.
+ *
+ * KarAgah serves as the "Recording Angel" of the CoreSynapse|JackPoint infrastructure. 
  * Operating as a phantom Detective, he seamlessly binds him to the core memory,
  * watching thousands of event synapses and hooks with relentless O(1) velocity.
  * He interrogates the stack-trace in real-time, slicing through framework noise 
  * to pinpoint the exact origin of any execution without a single drop of I/O bleed.
- * When the cockpit HUD is summoned, the Inspector is already waiting to testify.
+ *
+ * When the cockpit HUD (جام گیتی‌نما/جام جهان‌نما) is summoned via the `::chist(...)` method,
+ * the Inspector is already waiting to testify. {تو خود حدیث مُفصَّل بخوان از این مُجمَل...}
  *
  * @author DoKtor K.
- * @link https://StoryKo.de/Krubot Official website of engine.
- * @version Krubot: ×RC.8×
+ * @link https://StoryKo.de/Krubot Global website of Krubot ManifestorEngine.
+ * @link https://DevGX.ir/Krubot  Persian website of Krubot ManifestorEngine.
+ * @version 0.9.3-RC.9
  * @license MIT
 */
 class KarAgah

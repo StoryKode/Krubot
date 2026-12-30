@@ -62,7 +62,7 @@ class RegistrationKeyboard
     {
         return Keyboard::make()
             ->hybridRow([
-                ReplyButton::make('📱 ارسال شماره تماس')->requestContact()
+                ReplyButton::gen('📱 ارسال شماره تماس')->requestContact()
             ])
             ->hybridRow(['❌ انصراف'])
             ->resize()

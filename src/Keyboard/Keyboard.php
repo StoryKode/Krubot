@@ -82,6 +82,86 @@ class Keyboard extends BaseKeypad implements Arrayable
     // =================================================================================
 
     /**
+     * Add a row of buttons to the keyboard. Accepts four signatures:
+     *
+     *   1. Legacy parent mode:
+     *        $kb->hybridRow()->add(...)             // → parent::row()
+     *
+     *   2. Single array (canonical form):
+     *        $kb->hybridRow([$btnA, $btnB])         // → one row of 2
+     *
+     *   3. Single closure (builder form):
+     *        $kb->hybridRow(fn() => [$btnA, $btnB])
+     *
+     *   4. Spread (variadic form) — the new DX:
+     *        $kb->hybridRow($btnA, $btnB, $btnC)    // → one row of 3
+     *        $kb->hybridRow($btnA)                  // → one row of 1
+     *
+     * All PowerButton objects are kept raw until toArray(), so chained mutation
+     * (->col(), ->width(), ->param(), …) after hybridRow() still works.
+     *
+     * @param  mixed ...$args  PowerButtons | a single array | a single closure | null
+     * @return mixed           static (fluent modes) | KeypadRow (legacy mode)
+    */
+    public function hybridRow(array|Closure|PowerButton|BaseButton|string|null ...$args): mixed
+    {
+        // --- MODE 1: Legacy Support ($keypad->hybridRow()->add(...)) ---
+        if ($args === [] || (count($args) === 1 && $args[0] === null)) {
+            // قبل از تحویل کنترل به والد، اگر دکمه‌ای در صف انتظار (Pending) داریم،
+            // باید آن را پردازش کنیم تا ترتیب بصری دکمه‌ها در کیبورد حفظ شود.
+            $this->processPendingButtons();
+
+            // فراخوانی متد والد. فرض بر این است که والد یک شیء مدیریت ردیف برمی‌گرداند
+            // و خودش آن ردیف را در لیست داخلی‌اش ذخیره می‌کند.
+            return parent::row();
+        }
+        
+        // ── Mode 1: Legacy passthrough ───────────────────────────────────
+        // hybridRow() and hybridRow(null) both defer to the parent keypad's
+        // own row() builder so `->add()` chaining on the returned KeypadRow
+        // stays functional. Zero args or explicit null both trigger this.
+        if ($args === [] || (count($args) === 1 && $args[0] === null)) {
+            $this->processPendingButtons();
+            return parent::row();
+        }
+
+        // Every non-legacy path must first flush pending single-button calls
+        // so visual ordering matches the call sequence.
+        $this->processPendingButtons();
+
+        // ── Mode 2: Closure builder ──────────────────────────────────────
+        // The closure receives $this (the Keyboard) and is expected to
+        // return an array of buttons. Anything else is silently ignored,
+        // matching the historical contract.
+        if (count($args) === 1 && $args[0] instanceof Closure) {
+            $row = ($args[0])($this);
+            if (is_array($row) && $row !== []) {
+                $this->fluentRows[] = $row;
+            }
+            return $this;
+        }
+
+        // ── Mode 3: Explicit array ───────────────────────────────────────
+        // The canonical documented form. An empty array is a deliberate
+        // no-op (matches the old behavior: empty rows are dropped).
+        if (count($args) === 1 && is_array($args[0])) {
+            if ($args[0] !== []) {
+                $this->fluentRows[] = $args[0];
+            }
+            return $this;
+        }
+
+        // ── Mode 4: Spread — the new variadic DX ─────────────────────────
+        // Every positional argument becomes a button on the same row.
+        //   hybridRow($a, $b, $c) === hybridRow([$a, $b, $c])
+        // PowerButton objects, strings, or anything else are stored raw
+        // and validated at toArray() time (same contract as mode 3).
+        $this->fluentRows[] = $args;
+
+        return $this;
+    }
+
+    /**
      * متد هوشمند و هیبریدی افزودن ردیف.
      * این متد تشخیص می‌دهد که کاربر قصد استفاده از روش قدیمی را دارد یا روش جدید.
      * 
@@ -96,7 +176,7 @@ class Keyboard extends BaseKeypad implements Arrayable
      * @param array|Closure|null $buttons آرایه‌ای از دکمه‌ها، کلوژر، یا null برای حالت Legacy.
      * @return mixed (static در حالت Fluent، و خروجی والد در حالت Legacy)
     */
-    public function hybridRow(array|Closure|null $buttons = null): mixed
+    public function hybridRowxxo01T(array|Closure|null $buttons = null): mixed
     {
         // --- MODE 1: Legacy Support ($keypad->hybridRow()->add(...)) ---
         if ($buttons === null) {

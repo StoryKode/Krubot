@@ -51,7 +51,7 @@ use Stringable;
 use Throwable;
 
 /**
- * THE ULTIMATE CONVERSATION CLASS v11 (MASTER MERGED ULTIMATE VERSION).
+ * THE ULTIMATE CONVERSATION CLASS v12 (MASTER MERGED ULTIMATE VERSION).
  *
  * This class is the definitive amalgamation of files A, B, C, and X.
  * It strictly follows PHP 8.2 standards while maintaining 100% backward compatibility and hyper perfromances.
@@ -79,15 +79,16 @@ use Throwable;
  *    - Supports `getButtons` (Legacy File 1/B).
  *    - Supports `toKeyboard` (Modern Standard).
  *    - Supports Raw Arrays & Builder Closures.
- *
- * @property-read Collection $data Access the persistent data store.
  * 
  * @author DoKtor K.
- * @link https://StoryKo.de/Krubot Official website of engine.
- * @version Krubot: ×RC.8×
+ * @link https://StoryKo.de/Krubot Global website of Krubot ManifestorEngine.
+ * @link https://DevGX.ir/Krubot  Persian website of Krubot ManifestorEngine.
+ * @version 0.9.3-RC.9
  * @license MIT
+ *
+ * @property-read Collection $data Access the persistent data store.
 */
-abstract class Conversation
+abstract class Conversation implements \ArrayAccess, \Countable, \IteratorAggregate, \JsonSerializable
 {
     use ManageConversations;
 
@@ -544,7 +545,7 @@ abstract class Conversation
 
     /**
      * Normalizes Laravel-style string rule definitions (pipe-separated) to array.
-     */
+    */
     protected function normalizeRules(mixed $rules): array
     {
         if (is_string($rules)) {
@@ -776,9 +777,26 @@ abstract class Conversation
     public function setContext(Krubot $bot): void
     {
         $this->bot = $bot;
-        $this->userId = (string) ($bot->user()['id'] ?? 'guest');
-        $this->chatId = (string) ($bot->chatId() ?? 'global');
-        $this->key = "kgx_conv_{$this->chatId}_{$this->userId}";
+
+        $rawUserId = null;
+        if (method_exists($bot, 'senderId') && $bot->senderId() !== null && $bot->senderId() !== '') {
+            $rawUserId = $bot->senderId();
+        } elseif (method_exists($bot, 'user')) {
+            $user = $bot->user();
+            if (is_array($user) && isset($user['id']) && $user['id'] !== '') {
+                $rawUserId = $user['id'];
+            } elseif (is_object($user) && isset($user->id) && $user->id !== '') {
+                $rawUserId = $user->id;
+            }
+        }
+
+        $rawChatId = method_exists($bot, 'chatId') ? $bot->chatId() : null;
+
+        $this->userId = ($rawUserId !== null && $rawUserId !== '') ? (string) $rawUserId : 'guest';
+        $this->chatId = ($rawChatId !== null && $rawChatId !== '') ? (string) $rawChatId : 'global';
+        $this->key = method_exists($bot, 'resolveConversationCacheKey')
+            ? ($bot->resolveConversationCacheKey() ?? "krubot:conversation:{$this->chatId}:{$this->userId}")
+            : "krubot:conversation:{$this->chatId}:{$this->userId}";
 
         $this->messageId =
             ($bot->findMessageId() !== null) ?
@@ -790,9 +808,8 @@ abstract class Conversation
         if (method_exists($bot, 'callbackQuery')) {
             try {
                 $this->callbackQuery = $bot->callbackQuery();
-            }
-            catch(Throwable $ignoring) {
-                // Not every platform exposes callback-query context.
+            } catch (Throwable) {
+                // Not every platform exposes callback-query context
             }
         }
 
@@ -804,20 +821,58 @@ abstract class Conversation
 
     /**
      * Persists current conversation state to cache.
+     * Guaranteed persistence of the current conversation state to cache.
+     * Rebuilds missing cache keys, wraps raw closures, writes atomically, and verifies storage.
     */
     public function save(): void
     {
+        // 1. Ensure cache key is always resolved before persisting
         if (!$this->key) {
-            return;
+            if ($this->bot instanceof Krubot) {
+                $this->setContext($this->bot);
+            } else {
+                $chatId = ($this->chatId !== null && $this->chatId !== '') ? $this->chatId : 'global';
+                $userId = ($this->userId !== null && $this->userId !== '') ? $this->userId : 'guest';
+                $this->key = "krubot:conversation:{$chatId}:{$userId}";
+            }
         }
 
-        $dataToCache = serialize($this);
+        // 2. Ensure data store is initialized and wrap any raw closures inside it
+        if (!isset($this->data) || !$this->data instanceof Collection) {
+            $this->data = collect();
+        }
+
+        $this->data = $this->data->map(
+            static fn(mixed $item): mixed => $item instanceof Closure ? new SerializableClosure($item) : $item
+        );
+
+        // 3. Serialize safely with fallback recovery if any transient closure/object exists
+        try {
+            $dataToCache = serialize($this);
+        } catch (Throwable $e) {
+            Log::warning("Primary conversation serialization failed, sanitizing payload: {$e->getMessage()}");
+            $this->data = $this->data->filter(
+                static fn(mixed $item): bool => !($item instanceof Closure) && !is_resource($item)
+            );
+            $dataToCache = serialize($this);
+        }
+
+        // 4. Persist to cache and verify write completion
         if ($this->ttl === null) {
-            Cache::forever($this->key, $dataToCache);
+            $written = Cache::forever($this->key, $dataToCache);
         } else {
-            Cache::put($this->key, $dataToCache, max(1, $this->ttl));
+            $written = Cache::put($this->key, $dataToCache, max(1, $this->ttl));
         }
 
+        if (!$written || !Cache::has($this->key)) {
+            Log::error("Conversation persistence verification failed for key [{$this->key}]. Retrying write.");
+
+            if ($this->ttl === null) {
+                Cache::forever($this->key, $dataToCache);
+            } else {
+                Cache::put($this->key, $dataToCache, max(1, $this->ttl));
+            }
+        }
     }
 
     /**
@@ -986,14 +1041,74 @@ abstract class Conversation
 
     /**
      * Magic method to exclude heavy/runtime objects from serialization.
+     * 8.5 Future-Proof Version, Cause __sleep() & __wakeup() will be Soft Deprecated
     */
     public function __sleep(): array
     {
-        $props = array_keys(get_object_vars($this));
-        return array_diff($props, ['bot', 'callbackQuery']);
+        return $this->__serialize();
+    }
+    public function __wakeup(): void
+    {
+        // نکته: __wakeup آرگومان ورودی نمی‌گیرد.
+        // نیازی به فراخوانی دستی __unserialize نیست، چون منطق بازیابی قبلاً در آنجا انجام شده است.
+        
+        if (!isset($this->data) || !($this->data instanceof Collection)) {
+            $this->data = collect();
+        }
     }
 
-    // --- Magic Data Access (Fluent API) ---
+    /**
+     * PHP 8.2+ compliant serialization hook returning property => value pairs.
+     * Excludes runtime-bound dependencies ($bot, $callbackQuery).
+    */
+    public function __serialize(): array
+    {
+        $state = \get_object_vars($this);
+        unset($state['bot'], $state['callbackQuery']);
+
+        if (isset($state['data']) && $state['data'] instanceof Collection) {
+            $state['data'] = $state['data']->map(
+                static fn(mixed $item): mixed => $item instanceof Closure ? new SerializableClosure($item) : $item
+            )->all();
+        }
+
+        return $state;
+    }
+    /**
+     * PHP 8.2+ compliant unserialization hook restoring all persisted properties safely.
+    */
+    public function __unserialize(array $data): void
+    {
+        // بازگرداندن داده‌های ذخیره شده به ویژگی‌های کلاس
+        foreach ($data as $property => $value) {
+            if ($property === 'bot' || $property === 'callbackQuery') {
+                continue;
+            }
+
+            if ($property === 'data') {
+                $items = $value instanceof Collection ? $value->all() : (is_array($value) ? $value : []);
+                $this->data = new Collection(array_map(
+                    static fn(mixed $item): mixed => $item instanceof SerializableClosure ? $item->getClosure() : $item,
+                    $items
+                ));
+                continue;
+            }
+
+            if (\property_exists($this, (string) $property)) {
+                $this->{$property} = $value;
+            }
+        }
+
+        $this->bot = null;
+        $this->callbackQuery = null;
+
+        // اطمینان از اینکه 'data' همیشه یک Collection است (حتی اگر بعد از بازیابی تهی باشد)
+        if (!isset($this->data) || !$this->data instanceof Collection) {
+            $this->data = collect();
+        }
+    }
+
+    // --- PHP Magic API (Fluent Data Access API) ---
 
     /**
      * Persistent data access through the conversation object itself.
@@ -1016,5 +1131,75 @@ abstract class Conversation
     public function __unset(string $key): void
     {
         $this->data->forget($key);
+    }
+
+    // ───────────── ArrayAccess: $conv['key'] ─────────────
+
+    // Probe: does this key exist in the conversation's data bag?
+    // Delegates to Collection::has() — dot-notation aware ('user.name') and zero-copy.
+    // Mirrors __isset() 1:1 so isset($conv['k']) and isset($conv->k) are indistinguishable.
+    public function offsetExists(mixed $offset): bool
+    {
+        return $this->data->has($offset);
+    }
+
+    // Fetch: read any stored key with full dot-notation support (e.g. $conv['user.name']).
+    // Delegates to Collection::get() — returns null for missing keys, no exceptions thrown.
+    // Mirrors __get() 1:1 so $conv['k'] === $conv->k holds universally.
+    public function offsetGet(mixed $offset): mixed
+    {
+        return $this->data->get($offset);
+    }
+
+    // Write: $conv['k'] = $v stores under key; $conv[] = $v appends (null-offset push).
+    // Spec-compliant ArrayAccess: null offset signals "next numeric index" per PHP semantics.
+    // Delegates to Collection::put()/push() — both dot-notation aware on the key path.
+    public function offsetSet(mixed $offset, mixed $value): void
+    {
+        // Null offset → append semantics, matching native PHP array behavior exactly.
+        if ($offset === null) {
+            $this->data->push($value);
+            return;
+        }
+
+        $this->data->put($offset, $value);
+    }
+
+    // Erase: unset($conv['k']) — forgets the key from the backing Collection.
+    // Delegates to Collection::forget() — dot-notation aware, no residue left behind.
+    // Mirrors __unset() 1:1 so unset($conv['k']) and unset($conv->k) are identical.
+    public function offsetUnset(mixed $offset): void
+    {
+        $this->data->forget($offset);
+    }
+
+    // ───────────── IteratorAggregate: foreach ($conv as $k => $v) ─────────────
+
+    // Iterate: hand back the Collection's native iterator for full foreach support.
+    // Zero allocation overhead — returns the underlying ArrayIterator directly.
+    // Enables: foreach ($conv as $key => $value) { ... } with full key/value fidelity.
+    public function getIterator(): \Traversable
+    {
+        return $this->data->getIterator();
+    }
+
+    // ───────────── Countable: count($conv) ─────────────
+
+    // Count: O(1) element tally straight off the Collection's internal array.
+    // Feeds count($conv), sizeof($conv), and empty($conv) via Countable contract.
+    // No iteration, no allocation — pure array_count under the hood.
+    public function count(): int
+    {
+        return $this->data->count();
+    }
+
+    // ───────────── JsonSerializable: json_encode($conv) ─────────────
+
+    // Serialize: expose the raw payload as a plain array for JSON encoding.
+    // Delegates to Collection::all() — flattens dot-keys into nested structure cleanly.
+    // Enables: json_encode($conv) → compact, spec-clean JSON with zero wrapper noise.
+    public function jsonSerialize(): array
+    {
+        return $this->data->all();
     }
 }

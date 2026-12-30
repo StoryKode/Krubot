@@ -2,7 +2,7 @@
 
 namespace KrubiK\Render\Parsers;
 /*
-| Krubot BotEngine: The Architect's Lexicon [×vRC.8×] 🚀📜
+| Krubot BotEngine: The Architect's Lexicon [×vRC.9×] 🚀📜
 |--------------------------------------------------------------------------
 | This is **a Playground For Mastery**, a laboratory of ***Software Dev Artistry***;
 | not a weapon for production's final battles.
@@ -28,23 +28,39 @@ use KrubiK\Render\Parsers\RichHTMLParser;          // The DOM Archon
  * This is not a class. This is a CONCLAVE. A singularity point where the greatest
  * parsing minds in the multiverse are summoned on command. He holds the sacred keys
  * to awaken the Markdown Titan, the DOM Archon, and the In-Memory Oracle.
- * 
- * This is the evolution of the Factory, a stateless conductor orchestrating the
- * Laravel's Service Container. He holds no instances, no state, no memory.
- * He is a pure, hyper-efficient conduit to the Container's infinite power.
+ *
+ * Example:: ```
+ *      use KrubiK\Facades\Parsentinel;
+ *      $specialist = Parsentinel::summon('H');                 // alias for 'html'
+ *      $richEntities = $specialist->decipher($contentStr);
+ *```
+ *
+ * @narrative-identity  رادکاوه برزین بوم‌بان / RadKāveh Barzin BumBaan         {Barzin Bum-Baan => Blazing Turf-Guardian}
+ * @narrative-phonetic  rahd-kah-VEH bar-ZEEN BOOM-bahn /ɾɒːd.kɒː.ˈve bar.ˈziːn ˈbuːm.bɑːn/
+ * @narrative-origin    The Ancient Iran 🇮🇷🌄
+ * @narrative-gender    Yang ♂️
+ *
+ * @ethos               کلید هر دری نزد دربان آن است.
+ * @ethos               در خانه اگر کس است، یک حرف بس است.
+ * @ethos               از کوزه همان برون تراود که در اوست ;؛ از دل برود هر آنکه از دیده برفت.
  *
  * He translates mortal keys into divine requests, commanding the Container
  * to forge a FRESH, PRISTINE artisan for every single call. This architecture
  * ANNIHILATES the threat of stateful leaks across requests, ensuring each
  * operation is perfectly isolated in his own quantum reality.
+ *
+ * This is the evolution of the Factory, a stateless conductor orchestrating the
+ * Laravel's Service Container. He holds no instances, no state, no memory.
+ * He is a pure, hyper-efficient conduit to the Container's infinite power.
  * 
  * He knows every artisan by name and summons them upon request.
  *
  * @author DoKtor K.
- * @link https://StoryKo.de/Krubot Official website of engine.
- * @version Krubot: ×RC.8×
+ * @link https://StoryKo.de/Krubot Global website of Krubot ManifestorEngine.
+ * @link https://DevGX.ir/Krubot  Persian website of Krubot ManifestorEngine.
+ * @version 0.9.3-RC.9
  * @license MIT
- */
+*/
 class Parsentinel
 {
     /**
@@ -84,6 +100,7 @@ class Parsentinel
             '',
             '`',
             'auto',
+            'm',
             'md',
             'markdown',
             'markdownv2',
@@ -92,10 +109,12 @@ class Parsentinel
 
             '<',
             '>',
+            'h',
             'html',
             'richhtml' => 'RichHTML',
 
             '@',   // The secret sigil for the Memory-Oracle.
+            'b',
             'blade',
             'richblade' => 'RichBlade',
 
@@ -143,16 +162,16 @@ class Parsentinel
         // The Parsentinel itself has no state, so it's safe to register it as a singleton.
         //
         // A single, immortal Parse-conductor for the entire application lifecycle.
-        $thisApp->singleton(self::class, fn ($app) => new self($app));
+        $thisApp->singleton(self::class, static fn ($app) => new self($app));
 
         // --- The Artisans are Ephemeral and Pure ---
         // THIS IS THE CRITICAL FIX. We use `bind` instead of `singleton`.
         // This command ensures that every time a parser is requested, a NEW instance
         // is created. This completely prevents state from leaking between parsing requests.
         // It is the ultimate purification ritual.
-        $thisApp->bind(RichMDParser::class, fn () => new RichMDParser());
-        $thisApp->bind(RichHTMLParser::class, fn () => new RichHTMLParser());
-        $thisApp->bind(RichBladeFragmentParser::class, fn () => new RichBladeFragmentParser());
+        $thisApp->bind(RichMDParser::class, static fn () => new RichMDParser());
+        $thisApp->bind(RichHTMLParser::class, static fn () => new RichHTMLParser());
+        $thisApp->bind(RichBladeFragmentParser::class, static fn () => new RichBladeFragmentParser());
     }
 
     public static function introduceWardenz(array &$provided): void

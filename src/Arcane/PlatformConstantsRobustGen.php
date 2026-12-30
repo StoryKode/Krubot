@@ -334,7 +334,7 @@ PHP;
     */
     private function formatAssocArrayForPhpExport(array $assocArray): string
     {
-        if (empty($assocArray)) return '[]';
+        if ($assocArray === []) return '[]';
         $items = collect($assocArray)->map(fn($value, $key) => "'{$key}' => '{$value}'");
         return '[' . $items->implode(', ') . ']';
     }    
@@ -347,7 +347,7 @@ PHP;
     */
     private function formatListForPhpExport(array $list): string
     {
-        if (empty($list)) return '[]';
+        if ($list === []) return '[]';
         sort($list); // Ensure consistent order
 
         // 1. :_NEW_: Handle nested arrays while preserving the original string-list behavior.

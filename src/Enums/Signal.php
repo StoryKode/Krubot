@@ -40,16 +40,19 @@ use KrubiK\DTOs\Message;
 use stdClass;
 
 /**
- * Signal - v4
+ * Signal - v6
  * Optimized for Event-Driven Architecture.
+ * Updated To Telegram API 10.5 Types [November 22, 2026]
+ *
  * Provides a rich, multi-alias layer over raw platform values for superior
  * Developer Experience (DX) and maximum code readability.
  * This is the Single Source of Truth for all event types, offering both
  * conceptual and platform-native access points.
  * 
  * @author DoKtor K.
- * @link https://StoryKo.de/Krubot Official website of engine.
- * @version Krubot: ×RC.8×
+ * @link https://StoryKo.de/Krubot Global website of Krubot ManifestorEngine.
+ * @link https://DevGX.ir/Krubot  Persian website of Krubot ManifestorEngine.
+ * @version 0.9.3-RC.9
  * @license MIT
 */
 class Signal
@@ -146,6 +149,26 @@ class Signal
     public const Text           = 'text';
     public const Command        = 'command';
     public const Void           = 'unknown';
+
+    // --- Bot API 9.6 / 10.0 (خارج از بازه، ولی بدون این‌ها unknown می‌شوند) ---
+    public const ManagedBot               = 'managed_bot';
+    public const GuestMessage             = 'guest_message';
+
+    // --- Bot API 10.1 → 10.5 : Update types ---
+    public const Subscription             = 'subscription';
+    public const StoppedMessageGeneration = 'stopped_message_generation';
+    public const WidgetQuery              = 'widget_query';
+    public const SharedWidgetQuery        = 'shared_widget_query';
+
+    // --- Message content & service ---
+    public const RichMessage              = 'rich_message';
+    public const Widget                   = 'widget';
+    public const CommunityChatAdded       = 'community_chat_added';
+    public const CommunityChatJoined      = 'community_chat_joined';
+    public const CommunityChatRemoved     = 'community_chat_removed';
+    public const PaidMessagesWaived       = 'paid_messages_waived';
+    public const TonWalletTransfer        = 'ton_wallet_transfer';
+    public const WriteAccessAllowed       = 'write_access_allowed';
 
     // =================================================================
     // PLATFORM-NATIVE ALIASES FOR DX, DIRECT COMPATIBILITY & CLARITY
@@ -281,7 +304,7 @@ class Signal
      * A pre-computed, hash-map of envelope frequencies for O(1) lookup performance.
      * This avoids repeated, slow `in_array` calls in a hot path.
      * @var array<string, bool>|null
-     */
+    */
     private static ?array $envelopeMap = null;
 
     /**
@@ -293,7 +316,7 @@ class Signal
      * Processing these first is crucial for state machines, middleware, and context-aware logic.
      *
      * @var array<string>
-     */
+    */
     public const ENVELOPE_FREQUENCIES = [
         self::Revision,       // edited_message
         self::Post,           // channel_post
@@ -322,6 +345,13 @@ class Signal
         // A top-level Poll state update (a user voting) is an Envelope event,
         // completely different from a Message that CONTAINS a Poll (which is Content).
         self::Voting,         // poll_answer
+
+        self::ManagedBot,
+        self::GuestMessage,
+        self::Subscription,
+        self::StoppedMessageGeneration,
+        self::WidgetQuery,
+        self::SharedWidgetQuery,
     ];
 
     /**
@@ -406,7 +436,7 @@ class Signal
      *
      * @param object $value The Message DTO or a raw stdClass object.
      * @return mixed The core payload object, or the original value.
-     */
+    */
     protected static function unwrapPayload(object $value): mixed
     {
         return ($value instanceof Message)
@@ -422,7 +452,7 @@ class Signal
      *
      * @param object $payload The unwrapped payload from the API.
      * @return ?object The message-containing object, or null if not found.
-     */
+    */
     protected static function resolveMessageContext(object $payload): ?object
     {
         $messageContext = $payload->message
@@ -431,6 +461,7 @@ class Signal
             ?? $payload->edited_channel_post
             ?? $payload->business_message
             ?? $payload->edited_business_message
+            ?? $payload->guest_message
             ?? $payload->callback_query?->message
             ?? null;
 
@@ -450,7 +481,7 @@ class Signal
      *
      * @param object $payload The unwrapped payload.
      * @return string|null A specific Signal constant, or null to allow other detectors to run.
-     */
+    */
     protected static function detectEnvelope(object $payload): ?string
     {
         $signal = match (true) {
@@ -488,6 +519,13 @@ class Signal
             isset($payload->chat_boost)                => self::Boost,
             isset($payload->removed_chat_boost)        => self::Unboost,
 
+            isset($payload->widget_query)               => self::WidgetQuery,
+            isset($payload->shared_widget_query)        => self::SharedWidgetQuery,
+            isset($payload->guest_message)              => self::GuestMessage,
+            isset($payload->subscription)               => self::Subscription,
+            isset($payload->stopped_message_generation) => self::StoppedMessageGeneration,
+            isset($payload->managed_bot)                => self::ManagedBot,
+
             // Intentionally omitted: isset($payload->message) is handled by resolveGeneric.
             default                                    => null,
         };
@@ -503,10 +541,29 @@ class Signal
      *
      * @param object $payload The object to inspect.
      * @return string|null A specific Signal constant or null.
-     */
+    */
     protected static function detectBareEnvelope(object $payload): ?string
     {
+        // آپدیت کامل هرگز آبجکت «برهنه» نیست؛ کل اسکن شکل را رد کن
+        if (isset($payload->update_id)) {
+            return null;
+        }
+
         return match (true) {
+
+            isset($payload->chat_instance, $payload->type, $payload->data, $payload->from)
+                => self::WidgetQuery,
+
+            isset($payload->widget_id, $payload->type, $payload->data, $payload->from)
+                => self::SharedWidgetQuery,
+
+            isset($payload->invoice_payload, $payload->state, $payload->user)
+                => self::Subscription,
+
+            isset($payload->draft_id, $payload->chat)
+                => self::StoppedMessageGeneration,
+
+
             // CallbackQuery: chat_instance is required; data XOR game_short_name.
             isset($payload->chat_instance, $payload->id, $payload->from)
                 && (isset($payload->data) || isset($payload->game_short_name))
@@ -587,7 +644,7 @@ class Signal
      *
      * @param object|null $messageContext The resolved message context object.
      * @return string|null A specific content Signal, or null if no special content is found.
-     */
+    */
     protected static function detectContent(?object $messageContext): ?string
     {
         if (!is_object($messageContext)) {
@@ -658,6 +715,15 @@ class Signal
             isset($messageContext->giveaway_completed) => self::Distribution,
             isset($messageContext->giveaway_winners)   => self::Elites,
 
+            isset($messageContext->rich_message)           => self::RichMessage,
+            isset($messageContext->widget)                 => self::Widget,
+            isset($messageContext->community_chat_added)   => self::CommunityChatAdded,
+            isset($messageContext->community_chat_joined)  => self::CommunityChatJoined,
+            isset($messageContext->community_chat_removed) => self::CommunityChatRemoved,
+            isset($messageContext->paid_messages_waived)   => self::PaidMessagesWaived,
+            isset($messageContext->ton_wallet_transfer)    => self::TonWalletTransfer,
+            isset($messageContext->write_access_allowed)   => self::WriteAccessAllowed,
+
             default => null,
         };
 
@@ -673,7 +739,7 @@ class Signal
      *
      * @param object $messageContext The message context.
      * @return string|null Returns the Command signal or null.
-     */
+    */
     protected static function detectCommand(object $messageContext): ?string
     {
         $text = $messageContext->text ?? null;
@@ -701,7 +767,7 @@ class Signal
                 return self::Command;
             }
         }
-        */
+       */
 
         // Regex Fallback: Fast, reliable, and covers 99.9% of cases.
         if (preg_match('/^\/[A-Za-z][A-Za-z0-9_]{0,31}(?:@[A-Za-z0-9_]{5,32})?(?:\s|$)/', $text) === 1) {
@@ -722,7 +788,7 @@ class Signal
      * @param object $payload The original unwrapped payload.
      * @param object|null $messageContext The resolved message context.
      * @return string The final generic Signal constant.
-     */
+    */
     protected static function resolveGeneric(object $payload, ?object $messageContext): string
     {
         if (self::hasTextBody($messageContext)) {
@@ -743,7 +809,7 @@ class Signal
      *
      * @param object|null $messageContext
      * @return bool
-     */
+    */
     protected static function hasTextBody(?object $messageContext): bool
     {
         if (!is_object($messageContext)) {
@@ -763,7 +829,7 @@ class Signal
      *
      * @param object $candidate The object to inspect.
      * @return bool True if the object has properties common to a message body.
-     */
+    */
     protected static function looksLikeMessage(object $candidate): bool
     {
         // A concrete Message DTO is definitively a message.

@@ -51,7 +51,7 @@ class ReplyButton extends PowerButton
      * @param string $text متن دکمه
      * @return static
     */
-    public static function make(string $text): static
+    public static function gen(string $text): static
     {
         return new static($text);
     }

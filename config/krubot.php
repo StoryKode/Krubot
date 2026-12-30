@@ -1082,7 +1082,7 @@ return [
 
         /*
         |--------------------------------------------------------------------------
-        | Custom Directive Registration // @Todo: v.9 magicz
+        | Custom Directive Registration // @Todo: v.9 magicz | JackPoint-based
         |--------------------------------------------------------------------------
         |
         | This is where the real alchemy happens. You can register your own
@@ -1276,6 +1276,112 @@ return [
             ],
 
         ]
-    ]
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Krubot TitanFilters Engine Configuration
+    |--------------------------------------------------------------------------
+    */
+    'filters' => [
+        /**
+         * Ordered registry of deployable Skill-Installer FQCNs — consumed sequentially
+         * by TitanFilter::install(); order is significant. Resolved once into TitanFilter::$deployedSkills.
+         * 
+         * Append a class-string to register a skill; comment it out in place to disable.
+         *
+         * @var list<class-string>
+        */
+        'skills' => [
+            \KrubiK\Filters\Skills\Sources\CoreSources::class,
+            \KrubiK\Filters\Skills\Sources\MagicDataSources::class,
+            \KrubiK\Filters\Skills\Sources\ExclusiveSources::class,
+            \KrubiK\Filters\Skills\TitanExaminers::class,
+            \KrubiK\Filters\Skills\TitanMutators::class,
+            // \KrubiK\Filters\Skills\CoreOperations::class,
+            \KrubiK\Filters\Skills\Provisioners\DBridge\SynthesisCore::class,
+            \KrubiK\Filters\Skills\Provisioners\Definitors\ExtendedRouters::class,
+            // DpTreeOperations::class,
+            // ExtendedRouters::class,
+            // InlineRouters::class,
+            // MagicFilterOperations::class,
+            // CoreSources::class,
+        ],
+
+        /*
+        |--------------------------------------------------------------------------
+        | Experimental: Register Kernel-Routes Directly via EmFilter Attribute
+        |--------------------------------------------------------------------------
+        |
+        | When enabled (true), route registration leverages KrubiK TitanFilters
+        | factories (e.g. F::OnCommand(), F::command(), F::OnText(), F::OnRegEx())
+        | directly inside #[EmFilter(...)] attributes as first-class route matchers
+        | powered by the zero-reflection TitanTurbine engine.
+        |
+        | When disabled (false), route registration strictly requires standard
+        | routing attributes (#[OnText()], #[OnRegEx()], etc.), while #[EmFilter(...)]
+        | executes exclusively AFTER route matching as a post-match filter chain.
+        |
+        */
+        'experimental_register_routes_via_filters' => (bool) env(
+            'KRUBOT_EXPERIMENTAL_REGISTER_ROUTES_VIA_FILTERS',
+            false
+        ),
+
+        /***
+         * When enabled (true), methods inside Nexus/Plugin classes that ONLY carry
+         * #[EmFilter(...)] attributes (without explicit routers like #[OnCommand], #[OnText], etc.)
+         * will automatically analyze their TitanFilter AST and register the corresponding
+         * routes into Krubot/EpicEngine during `integrateNexus()` phase.
+         *
+         * eg:
+        #[EmFilter(static fn() => F::branch(
+            F::OnCommand('verify {txHash}'),
+            F::OnRegEx('/^tx:(?P<txHash>[a-f0-9]{64})$/i')
+        ))]
+        public function handleExperimentalVerify(Message $message, string $txHash): void
+        {
+            // Matched either "/verify <hash>" OR "tx:<64-hex-chars>" and injected $txHash!
+        }
+         *
+         *
+         * Default: false (safe backward-compatible behavior).
+        */
+        'experimental_register_routes_via_filters_X' => (bool) env(
+            'KRUBOT_EXPERIMENTAL_REGISTER_ROUTES_VIA_FILTERS',
+            false
+        ),
+
+        /**
+         * Fallback update type when a pure state/media filter (e.g. F::IsPrivate())
+         * is used without a specific command/text/regex/button anchor.
+        */
+        'experimental_fallback_update_type' => env(
+            'KRUBOT_EXPERIMENTAL_FALLBACK_UPDATE_TYPE',
+            'any'
+        ),
+
+
+
+
+        /**
+         * EXPERIMENTAL — opt-in ImportantFilter behavior.
+         *
+         * When false (default):
+         *   And/Or/Invert combinators use pure short-circuit semantics.
+         *   `ImportantFilter` markers are ignored. Zero overhead.
+         *
+         * When true:
+         *   Important siblings still run after the outer decision is made,
+         *   so their side effects + injects reach downstream consumers.
+         *   Small overhead on filter chain construction (~50–100ns/chain).
+         *
+         * @see \KrubiK\Filters\Base\ImportantFilter
+        */
+        'experimental_always_run_importants' => env(
+            'KRUBOT_ALWAYS_RUN_IMPORTANTS',
+            false
+        ),
+    ],
 
 ];

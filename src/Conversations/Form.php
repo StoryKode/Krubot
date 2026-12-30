@@ -268,12 +268,12 @@ class Form extends Conversation
 
         // Delegate execution to the Bot engine
         // Passing $this allows the bot to cache/serialize the whole form object
-        $this->bot->beginConversation($this);
+        $this->bot->startConversation($this);
     }
 
     /**
      * The Standard Conversation Start Method.
-     * Called by Bot->beginConversation().
+     * Called by Bot->startConversation().
      * متد استاندارد شروع مکالمه (از کلاس والد Conversation).
      *
      * @param Krubot $bot

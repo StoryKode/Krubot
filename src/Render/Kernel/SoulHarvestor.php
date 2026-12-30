@@ -2,7 +2,7 @@
 
 namespace KrubiK\Render\Kernel;
 /*
-| Krubot BotEngine: The Architect's Lexicon [×vRC.8×] 🚀📜
+| Krubot BotEngine: The Architect's Lexicon [×vRC.9×] 🚀📜
 |--------------------------------------------------------------------------
 | This is **a Playground For Mastery**, a laboratory of ***Software Dev Artistry***;
 | not a weapon for production's final battles.
@@ -18,7 +18,8 @@ use Illuminate\Contracts\Support\Renderable;
 use Illuminate\Support\Traits\Macroable;
 
 /**
- * The Sentient Receptacle. A living vessel for the final alchemical result.
+ * The SoulHarvestor
+ * Sentient Receptacle — A living vessel for the final alchemical result.
  *
  * This entity does not exist in a vacuum. It is a Golem, lifeless until summoned.
  * It cannot be 'newed up' like a common object; its existence is conditional. It
@@ -30,35 +31,36 @@ use Illuminate\Support\Traits\Macroable;
  * This object is the "treasure chest" returned by BladeCipher::end().
  * It's Renderable, but also allows access to multiple, named output channels.
  *
+ * @narrative-identity  刘拾魂 (Liú Shí Hún)
+ * @narrative-phonetic  LEE-oh SHIR HOO-ən /ljoʊ̯ ʂɻ̩̌ xwə̌n/
+ * @narrative-origin    The China →> The Dragon's Vein 🇨🇳🐉
+ * @narrative-gender    Now: Dao ☯️ {Energy}
+ * @ethos               无为而治 ؛; 清静无为 ؛; 拾金不昧.
+ * @ethos               无懈可击 ؛; 稳如泰山.
+ * @ethos               万法归 ؛; 万流归宗.
+ *
  * @author DoKtor K.
- * @link https://StoryKo.de/Krubot Official website of engine.
- * @version Krubot: ×RC.8×
+ * @link https://StoryKo.de/Krubot Global website of Krubot ManifestorEngine.
+ * @link https://DevGX.ir/Krubot  Persian website of Krubot ManifestorEngine.
+ * @version 0.9.3-RC.9
  * @license MIT
- */
-class SoulHarvestor implements Renderable, \Stringable /// old-name was: StoryHarvest
+*/
+final class SoulHarvestor implements Renderable, \Stringable /// old-name was: StoryHarvest
 {
     use Macroable;
 
     /**
-     * The Core Essence. The primary, default story content. This is The spinal cord of the narrative, itself.
-     */
-    public readonly RichMan $main;
-
-    /**
-     * The Captured Echoes. Soul-shards harvested from specific points in the stream. A dictionary of named Harvest outputs.
-     * @var array<string, RichMan>
-     */
-    private readonly array $harvested;
-
-    /**
      * The Heart of the Beast. Sealed from the outside world.
      * A SoulHarvestor cannot be born. It must be summoned via ::feed().
-     */
-    private function __construct(RichMan $main, array $harvested = [])
-    {
-        $this->main = $main;
-        $this->harvested = $harvested;
-    }
+    */
+    private function __construct(
+        public readonly RichMan $main,      // The Core Essence. The primary, default story content. This is The spinal cord of the narrative, itself.
+
+        /**
+         * @var array<string, RichMan>
+        */
+        private readonly array $harvested = []   // The Captured Echoes. Soul-shards harvested from specific points in the stream. A dictionary of named Harvest outputs.
+    ) {}
 
     /**
      * The Summoning Ritual. This is how the Golem awakens.

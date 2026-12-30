@@ -39,7 +39,7 @@ class RichBladeCompiler extends BladeCompiler
         $autoRenderExts = config(BladeCipher::ConfigPrefix . 'auto_render.extensions', ['.rtale.blade.php']);
 
         // A helper function to check if the path matches any of the configured extensions
-        $pathEndsWithAny = function (string $haystack, array $needles): bool {
+        $pathEndsWithAny = static function (string $haystack, array $needles): bool {
             foreach ($needles as $needle) {
                 if (str_ends_with($haystack, $needle)) {
                     return true;

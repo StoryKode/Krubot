@@ -2,7 +2,7 @@
 
 namespace KrubiK\Render;
 /*
-| Krubot BotEngine: The Architect's Lexicon [×vRC.8×] 🚀📜
+| Krubot BotEngine: The Architect's Lexicon [×vRC.9×] 🚀📜
 |--------------------------------------------------------------------------
 | This is **a Playground For Mastery**, a laboratory of ***Software Dev Artistry***;
 | not a weapon for production's final battles.
@@ -37,7 +37,7 @@ use KrubiK\Helpers\JackPoint; // Import "JackPoint" The Tactical EventHook Syste
  * Scoped Service, she is materialized once per request, holding her state in absolute 
  * stillness, and gracefully dissolves when the request lifecycle reaches its completion.
  *
- * In the cosmic balance of Yin and Yang, she represents pure Yin ☯️:
+ * In the cosmic balance of Yin and Yang, she almost is a pure Yin ♀️ (Until you TurnOn WarLord Alert)
  * - She does not act; she receives.
  * - She does not mutate; she holds.
  * - She defines the spatial context where rendering manifests.
@@ -50,9 +50,20 @@ use KrubiK\Helpers\JackPoint; // Import "JackPoint" The Tactical EventHook Syste
  * Any attempt to alter her state will not mutate her; instead, she will gracefully 
  * birth a new sister instance ($withPlatform$), preserving her absolute immutability.
  *
+ * @narrative-identity  Hervör Jökulsdóttir
+ * @narrative-phonetic  her-vur yur-kools-doh-teer /ˈhɛrvœr ˈjœːkʏlsˌtouhtɪr/
+ * @archtype            VÖLVA
+ * @narrative-origin    The Iceland 🇮🇸
+ * @narrative-gender    Yin-Dao ☯️ {high-signaling Feminine Energy}
+ * @ethos               Vinr er sás vörnuð býðr.
+ * @ethos               Margr ferr í geitarhús ullar at biðja.
+ * @ethos               Betra er að vera á ferð en að vera kyrr.
+ * @ethos               Það skiptir miklu hvað fyrst kemur í kerið.
+ *
  * @author DoKtor K.
- * @link https://StoryKo.de/Krubot Official website of engine.
- * @version Krubot: ×RC.8×
+ * @link https://StoryKo.de/Krubot Global website of Krubot ManifestorEngine.
+ * @link https://DevGX.ir/Krubot  Persian website of Krubot ManifestorEngine.
+ * @version 0.9.3-RC.9
  * @license MIT
 */
 final readonly class RenderAura

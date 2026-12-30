@@ -406,7 +406,7 @@ class TelegramDriver extends TGCore implements MultiverseEnforcer /// , Telegram
      * @param array $params
      * @return array
     */
-    protected function normalizePayload(array $params): array
+    public function normalizePayload(array $params, ?string $methodName = null): array
     {
         // --- Phase 1: File Handling ---
         // List of fields that might contain file paths/resources

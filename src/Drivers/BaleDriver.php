@@ -155,7 +155,7 @@ class BaleDriver extends BaleCore implements MultiverseEnforcer, StandardDriverI
      * پارامترها را برای بله آماده می‌کند.
      * کیبوردها را ترجمه و فایل‌ها را آماده می‌کند.
      */
-    protected function normalizePayload(array $params): array
+    public function normalizePayload(array $params, ?string $methodName = null): array
     {
         // --- بخش ۱: ترجمه کیبورد (KrubiK -> Bale) ---
         // بله دقیقا ساختار تلگرام را دارد.

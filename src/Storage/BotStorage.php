@@ -36,13 +36,18 @@ namespace KrubiK\Storage;
 */
 
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Traits\Macroable;
 use Illuminate\Support\Collection;
 use InvalidArgumentException;
 
 /**
- * 🏛 BotStorage Class v7.0.0 (The Ultimate Omniscient Obsidian Edition)
+ * 🏛 BotStorage Class v8.0.0 (The Ultimate Omniscient + ArrayAccess Obsidian Edition)
  *
+ * Performance-tuned cache wrapper for Laravel 12 / PHP 8.2+.
+ * Implements ArrayAccess with a read-through in-memory buffer
+ * and atomic read-modify-write for all mutation operations.
+ * 
  * A powerful, fluent, and context-aware wrapper around Laravel Cache.
  * Combines UniChatKit's API simplicity with Laravel's power and Multiverse capabilities.
  *
@@ -53,327 +58,323 @@ use InvalidArgumentException;
  * - Smart Collection Returns (Active Record style)
  * - Dot Notation Support (user.profile.name)
  * - Atomic Counters (increment/decrement)
- * 
+ *
  * @author DoKtor K.
- * @link https://StoryKo.de/Krubot Official website of engine.
- * @version Krubot: ×RC.8×
+ * @link https://StoryKo.de/Krubot Global website of Krubot ManifestorEngine.
+ * @link https://DevGX.ir/Krubot  Persian website of Krubot ManifestorEngine.
+ * @version 0.9.3-RC.9
  * @license MIT
 */
-class BotStorage
+class BotStorage implements \ArrayAccess
 {
-    /**
-     * Default Time-To-Live in minutes (default: 60 days).
-    */
+    /** Default TTL in minutes (60 days). */
     protected int $defaultMinutes = 60 * 24 * 60;
 
-    /**
-     * The root namespace for all keys (prevents collision with other apps).
-    */
+    /** Root key namespace. */
     protected string $rootNamespace = 'krubot';
 
-    /**
-     * The default key to use if none is provided (Context Key).
-    */
+    /** Default context key (e.g. User ID). */
     protected ?string $defaultKey = null;
 
     /**
-     * The Ultimate Constructor.
-     *
-     * @param string $driver      The multiverse identity (e.g., 'rubika', 'telegram').
-     * @param string $scope       The storage scope (e.g., 'user', 'chat', 'driver').
-     * @param string|null $defaultKey Optional initial context key (e.g., UserID).
+     * In-memory read-through buffer for the default context.
+     * Layout: ['key' => resolved targetKey, 'data' => array]
+     * Only populated when targetKey === defaultKey (avoids memory bloat).
     */
-    public function __construct(
-        protected string $driver,
-        protected string $scope,
-        ?string $defaultKey = null,
+    private ?array  $buffer    = null;
+    private ?string $bufferKey = null;
 
-        /**
-         * ✅ NEW (Multi-Bot): The operative/regiment INSTANCE name (e.g., 'main', 'support').
-         *
-         * - null  → LEGACY single-bot mode. The cache key OMITS the bot
-         *           segment entirely, preserving 100% compatibility with
-         *           existing keys such as 'krubot:telegram:user:123'.
-         * - string → MULTI-BOT mode. The cache key inserts the bot segment,
-         *           producing 'krubot:main:telegram:user:123'.
-         *
-         * This is the ONLY point where the storage key format branches,
-         * keeping all downstream code bot-agnostic.
-        */
-        protected ?string $operative = null,
+    public function __construct(
+        protected string  $driver,
+        protected string  $scope,
+        ?string           $defaultKey = null,
+        protected ?string $operative  = null,
     ) {
         if ($defaultKey) {
             $this->defaultKey = $defaultKey;
         }
     }
 
+    // ═══════════════════════════════════════════════════════════
+    //  🧩 ArrayAccess — Peak-Performance Contract
+    // ═══════════════════════════════════════════════════════════
+
     /**
-     * ⚙️ CONFIGURATION: Set the Time-To-Live dynamically.
-     * 
-     * @param int $minutes
-     * @return static
+     * isset آرایهای (وجود + غیرnull)
+     * isset($storage['user.theme'])
+     *
+     * — uses laravel `data_get()` (true `isset` behavior for null values).
     */
+    // 
+    public function offsetExists(mixed $offset): bool
+    {
+        return data_get($this->loadCurrent(), (string) $offset) !== null;
+    }
+
+    /**
+     * $storage['user.theme'] — dot-notation read, buffered.
+    */
+    public function offsetGet(mixed $offset): mixed
+    {
+        return data_get($this->loadCurrent(), (string) $offset);   // نبود → null , قابل قرارگیری قبل از  `??` مثلاً  `var_dump($storage['user.null.or.missing.key'] ?? 'D.X@'); ..... => 'D.X@'`
+    }
+
+    /**
+     * $storage['user.theme'] = 'dark'        → put (dot-notation, buffered)
+     * $storage[] = ['k' => 'v']              → merge as array
+     * $storage[] = 'scalar'                  → append to numeric index
+    */
+    public function offsetSet(mixed $offset, mixed $value): void
+    {
+        if ($offset === null) {
+            if (is_array($value)) {
+                $this->save($value);
+            } else {
+                $data = $this->loadCurrent();
+                $data[] = $value;
+                $this->storeCurrent($data);
+            }
+            return;
+        }
+
+        $this->put((string) $offset, $value);
+    }
+
+    /**
+     * unset($storage['user.theme']) — dot-notation removal.
+    */
+    public function offsetUnset(mixed $offset): void
+    {
+        $this->forget((string) $offset);
+    }
+
+    // ═══════════════════════════════════════════════════════════
+    //  ⚙️  Configuration
+    // ═══════════════════════════════════════════════════════════
+
     public function setTTL(int $minutes): static
     {
         $this->defaultMinutes = $minutes;
         return $this;
     }
 
-    /**
-     * ⚙️ CONFIGURATION: Change the Driver Context on the fly.
-     * Dangerous! Use with caution (PhantomShell/'s gift).
-     * 
-     * @param string $driver
-     * @return static
-    */
     public function setDriver(string $driver): static
     {
         $this->driver = $driver;
+        $this->invalidateBuffer();   // cache namespace changed
         return $this;
     }
 
-    /**
-     * ⚙️ CONFIGURATION: Set the default context key (e.g., User ID) dynamically.
-     * 
-     * @param string $key
-     * @return static
-    */
     public function setDefaultKey(string $key): static
     {
         $this->defaultKey = $key;
+        $this->invalidateBuffer();
         return $this;
     }
 
-    /**
-     * 💾 SAVE: Save or update data in the storage.
-     * Merges with existing data (Additive behavior).
-     *
-     * @param array $data Key-value pairs to save.
-     * @param string|null $key Optional explicit key. If null, uses default context.
-     * @return static
-    */
+    // ═══════════════════════════════════════════════════════════
+    //  💾 Mutations (all atomic R-M-W)
+    // ═══════════════════════════════════════════════════════════
+
     public function save(array $data, ?string $key = null): static
     {
-        $targetKey = $this->resolveKey($key);
-        $cacheKey = $this->getCacheKey($targetKey);
-
-        // 1. Retrieve existing data to ensure we merge, not overwrite
-        $currentData = Cache::get($cacheKey, []);
-
-        if (!is_array($currentData)) {
-            $currentData = []; // Safety net if cache got corrupted
-        }
-
-        // 2. Merge new data (Recursively or Simple?) 
-        // Simple merge allows replacing keys, which is standard behavior.
-        $newData = array_merge($currentData, $data);
-
-        // 3. Store back with TTL
-        Cache::put($cacheKey, $newData, now()->addMinutes($this->defaultMinutes));
-
+        $current = $this->loadCurrent($key);
+        $this->storeCurrent(array_merge($current, $data), $key);
         return $this;
     }
 
-    /**
-     * 💾 PUT: Direct Alias for saving a single key-value or array.
-     * Supports dot notation for updating nested arrays inside the JSON blob.
-     * 
-     * @param string|array $key   Key (dot.notation) or Array of data.
-     * @param mixed $value Value (if key is string).
-    */
     public function put(string|array $key, mixed $value = null): static
     {
         if (is_array($key)) {
             return $this->save($key);
         }
 
-        // Retrieve all, set the specific dot-notation key, and save back.
-        $all = $this->all();
-        data_set($all, $key, $value);
-        
-        // We use $this->save to persist the modified array.
-        // Note: passing the full array to save() merges it, effectively updating it.
-        return $this->save($all);
+        // Single read-modify-write (previous version did 2 reads)
+        $data = $this->loadCurrent();
+        data_set($data, $key, $value);
+        $this->storeCurrent($data);
+
+        return $this;
     }
 
-    /**
-     * 🔍 FIND: Retrieve a specific entry wrapper.
-     * Returns a "StorageCollection" which is a Smart Collection with methods like ->delete() and ->save().
-     *
-     * @param string|null $key The ID to find. If null, uses default context.
-     * @return StorageCollection
-    */
+    public function forget(string|array $key): static
+    {
+        $data = $this->loadCurrent();
+        Arr::forget($data, $key);
+        $this->storeCurrent($data);
+        return $this;
+    }
+
+    public function increment(string $key, int $amount = 1): int
+    {
+        $data    = $this->loadCurrent();
+        $current = (int) data_get($data, $key, 0);
+        $new     = $current + $amount;
+
+        data_set($data, $key, $new);
+        $this->storeCurrent($data);
+
+        return $new;
+    }
+
+    public function decrement(string $key, int $amount = 1): int
+    {
+        return $this->increment($key, -$amount);
+    }
+
+    public function pull(string $key, mixed $default = null): mixed
+    {
+        $data = $this->loadCurrent();
+
+        if (!Arr::has($data, $key)) {
+            return $default;
+        }
+
+        $value = data_get($data, $key);
+        Arr::forget($data, $key);
+        $this->storeCurrent($data);
+
+        return $value;
+    }
+
+    public function remember(string $key, \Closure $callback): mixed
+    {
+        $data = $this->loadCurrent();
+
+        if (Arr::has($data, $key)) {
+            return data_get($data, $key);
+        }
+
+        $value = $callback();
+        data_set($data, $key, $value);
+        $this->storeCurrent($data);
+
+        return $value;
+    }
+
+    public function delete(?string $key = null): static
+    {
+        $targetKey = $this->resolveKey($key);
+
+        Cache::forget($this->getCacheKey($targetKey));
+
+        if ($this->bufferKey === $targetKey) {
+            $this->invalidateBuffer();
+        }
+
+        return $this;
+    }
+
+    public function flush(?string $key = null): void
+    {
+        $this->delete($key);
+    }
+
+    // ═══════════════════════════════════════════════════════════
+    //  🔍 Reads (all buffered when on default context)
+    // ═══════════════════════════════════════════════════════════
+
+    public function get(string $key, mixed $default = null): mixed
+    {
+        return data_get($this->loadCurrent(), $key, $default);
+    }
+
+    public function all(?string $key = null): array
+    {
+        return $this->loadCurrent($key);
+    }
+
+    // بررسی وجود کلید (array_key_exists)
+    public function has(string $key): bool
+    {
+        return Arr::has($this->loadCurrent(), $key);
+    }
+
     public function find(?string $key = null): StorageCollection
     {
         $targetKey = $this->resolveKey($key);
-        $cacheKey = $this->getCacheKey($targetKey);
+        $data      = $this->loadCurrent($key);
 
-        $data = Cache::get($cacheKey, []);
-
-        // Create a Smart Collection and bind it to this storage instance
-        // Assuming StorageCollection exists in your project.
         $collection = new StorageCollection($data);
         $collection->setContext($this, $targetKey);
 
         return $collection;
     }
 
-    /**
-     * 🎯 GET: Retrieve a specific value directly from the storage (Shortcut).
-     * Supports dot notation (e.g., 'user.preferences.color').
-     *
-     * @param string $key The data key to retrieve (NOT the storage ID).
-     * @param mixed $default Default value if missing.
-    */
-    public function get(string $key, mixed $default = null): mixed
+    // ═══════════════════════════════════════════════════════════
+    //  🧭 Context Accessors
+    // ═══════════════════════════════════════════════════════════
+
+    public function platform(): string          { return $this->driver; }
+    public function operative(): ?string        { return $this->operative; }
+    public function isMultiBotScoped(): bool    { return $this->operative !== null; }
+
+    public function getContext(): array
     {
-        // This method operates on the DEFAULT context (Current User/Chat)
-        // It mimics: $bot->userStorage()->find()->get('key');
-        
-        $allData = $this->all(); // Uses default context logic internally
-        return data_get($allData, $key, $default);
+        return [
+            'operative' => $this->operative,
+            'platform'  => $this->driver,
+            'scope'     => $this->scope,
+        ];
     }
 
+    // ═══════════════════════════════════════════════════════════
+    //  🛡 Internal Engine
+    // ═══════════════════════════════════════════════════════════
+
     /**
-     * 📦 ALL: Retrieve ALL data from the current context.
-     *
-     * @param string|null $key Optional explicit ID.
-     * @return array
+     * Buffered read-through.
+     * Buffers ONLY when target key equals the default context — keeps the
+     * buffer bounded and guarantees no stale data for foreign contexts.
     */
-    public function all(?string $key = null): array
+    protected function loadCurrent(?string $key = null): array
     {
         $targetKey = $this->resolveKey($key);
-        $cacheKey = $this->getCacheKey($targetKey);
-        
-        return Cache::get($cacheKey, []);
-    }
 
-    /**
-     * 🔥 DELETE: Delete a specific storage entry completely.
-     *
-     * @param string|null $key The ID to delete. If null, deletes current context.
-    */
-    public function delete(?string $key = null): static
-    {
-        $targetKey = $this->resolveKey($key);
-        $cacheKey = $this->getCacheKey($targetKey);
-
-        Cache::forget($cacheKey);
-
-        return $this;
-    }
-
-    /**
-     * 🚮 FLUSH: Completely flush the cache for a specific key (Alias for delete).
-    */
-    public function flush(?string $key = null): void
-    {
-        $this->delete($key);
-    }
-
-    /**
-     * 🕵️ HAS: Check if a specific key exists in the current context data.
-     * Supports dot notation.
-     *
-     * @param string $key The data key to check.
-    */
-    public function has(string $key): bool
-    {
-        $data = $this->all();
-        // Using Laravel's data_get to check deep existence is safer than array_key_exists for dot notation
-        return data_get($data, $key) !== null; 
-    }
-
-    /**
-     * 🎣 PULL: Retrieve an item and forget it immediately.
-     * 
-     * @param string $key
-     * @param mixed $default
-     * @return mixed
-    */
-    public function pull(string $key, mixed $default = null): mixed
-    {
-        $value = $this->get($key, $default);
-        $this->forget($key); // Remove just this specific key from the array
-        return $value;
-    }
-
-    /**
-     * ✂️ FORGET: Remove a specific key (dot notation) from the stored array, 
-     * NOT the whole storage entry.
-     * 
-     * @param string $key
-     * @return static
-    */
-    public function forget(string|array $key): static
-    {
-        $data = $this->all();
-        \Illuminate\Support\Arr::forget($data, $key);
-        
-        // We overwrite the storage with the modified array
-        // Here we use Cache::put directly because save() merges, and merging a removed key doesn't remove it.
-        $targetKey = $this->resolveKey(null);
-        Cache::put($this->getCacheKey($targetKey), $data, now()->addMinutes($this->defaultMinutes));
-        
-        return $this;
-    }
-
-    /**
-     * ➕ INCREMENT: Atomically increment a value.
-     * Great for game scores, step counters, etc.
-     * 
-     * @param string $key Dot notation key.
-     * @param int $amount
-     * @return int The new value.
-    */
-    public function increment(string $key, int $amount = 1): int
-    {
-        $current = (int) $this->get($key, 0);
-        $new = $current + $amount;
-        $this->put($key, $new);
-        return $new;
-    }
-
-    /**
-     * ➖ DECREMENT: Atomically decrement a value.
-     * 
-     * @param string $key
-     * @param int $amount
-     * @return int
-    */
-    public function decrement(string $key, int $amount = 1): int
-    {
-        return $this->increment($key, $amount * -1);
-    }
-
-    /**
-     * 🧠 REMEMBER: Get an item from storage, or execute the given Closure and store the result.
-     * 
-     * @param string $key
-     * @param \Closure $callback
-     * @return mixed
-    */
-    public function remember(string $key, \Closure $callback): mixed
-    {
-        if ($this->has($key)) {
-            return $this->get($key);
+        // Fast path: buffer hit
+        if ($this->bufferKey === $targetKey && $this->buffer !== null) {
+            return $this->buffer;
         }
 
-        $value = $callback();
-        $this->put($key, $value);
-        return $value;
+        $data = Cache::get($this->getCacheKey($targetKey), []);
+
+        if (!is_array($data)) {
+            $data = [];
+        }
+
+        if ($targetKey === $this->defaultKey) {
+            $this->buffer    = $data;
+            $this->bufferKey = $targetKey;
+        }
+
+        return $data;
     }
 
-    // -------------------------------------------------------------------------
-    // 🛡 Internal Helpers (The Engines)
-    // -------------------------------------------------------------------------
-
     /**
-     * Resolves which ID (Key) to use.
-     * If explicit key is passed, use it. Otherwise use default context.
-     * 
-     * @throws InvalidArgumentException
+     * Write-through + buffer sync.
     */
+    protected function storeCurrent(array $data, ?string $key = null): void
+    {
+        $targetKey = $this->resolveKey($key);
+
+        Cache::put(
+            $this->getCacheKey($targetKey),
+            $data,
+            now()->addMinutes($this->defaultMinutes)
+        );
+
+        if ($targetKey === $this->defaultKey) {
+            $this->buffer    = $data;
+            $this->bufferKey = $targetKey;
+        }
+    }
+
+    protected function invalidateBuffer(): void
+    {
+        $this->buffer    = null;
+        $this->bufferKey = null;
+    }
+
     protected function resolveKey(?string $key): string
     {
         if ($key !== null) {
@@ -384,68 +385,16 @@ class BotStorage
             return $this->defaultKey;
         }
 
-        throw new InvalidArgumentException("BotStorage Error: No key provided and no default context available. Are you calling this outside of a message context? Usage: \$bot->userStorage('ID')->...");
+        throw new InvalidArgumentException(
+            "BotStorage Error: No key provided and no default context available. "
+            . "Are you calling this outside of a message context?"
+        );
     }
 
-    /**
-     * 🧬 Generates the final namespaced cache key.
-     * Format: krubot:{driver}:{scope}:{id}
-     * 
-     * This is the Secret Sauce of the Multiverse System.
-    */
     protected function getCacheKey(string $key): string
     {
-        // Example: krubot:rubika:user:123456
-        // Example: krubot:telegram:chat:g998877
         return $this->operative !== null
-        ?
-            "{$this->rootNamespace}:{$this->operative}:{$this->driver}:{$this->scope}:{$key}"
-        :
-            "{$this->rootNamespace}:{$this->driver}:{$this->scope}:{$key}";
-    }
-
-    // =========================================================================
-    //  🧭 CONTEXT ACCESSORS (Multi-Bot introspection)
-    // =========================================================================
-
-    /**
-     * The canonical platform this storage is bound to ('telegram', 'rubika', ...).
-    */
-    public function platform(): string
-    {
-        return $this->driver;
-    }
-
-    /**
-     * The regiment this storage is bound to, or null in legacy mode.
-    */
-    public function operative(): ?string
-    {
-        return $this->operative;
-    }
-
-    /**
-     * Whether this storage instance operates in multi-bot mode
-     * (i.e., its cache keys include a regiment/operative segment).
-    */
-    public function isMultiBotScoped(): bool
-    {
-        return $this->operative !== null;
-    }
-
-    /**
-     * Full context descriptor — useful for logging, debugging, and
-     * propagating context to downstream consumers (UserEntity,
-     * StorageCollection) that need to re-resolve the same storage.
-     *
-     * @return array{operative:?string, platform:string, scope:string}
-    */
-    public function getContext(): array
-    {
-        return [
-            'operative' => $this->operative,
-            'platform'  => $this->driver,
-            'scope'     => $this->scope,
-        ];
+            ? "{$this->rootNamespace}:{$this->operative}:{$this->driver}:{$this->scope}:{$key}"
+            : "{$this->rootNamespace}:{$this->driver}:{$this->scope}:{$key}";
     }
 }

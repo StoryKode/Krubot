@@ -21,7 +21,7 @@ namespace KrubiK\Helpers;
 | on a foundation of pure power **Far Stronger Than Anything That Came Before.**
 | Starting with Laravel 12 Capabilities.
 |
-| What you see here is the **×ReleaseCandiate v0.8×** release. Why release it now?
+| What you see here is the **×ReleaseCandiate v0.9×** release. Why release it now?
 | Because keeping this evolution a secret any longer would be a
 | betrayal to the very community it was born to serve.
 | 
@@ -42,10 +42,14 @@ use BadMethodCallException;
 
 use KrubiK\Extensions\ToxicOverlord;
 
+use KrubiK\Filters\Core\FCortex;
+
 /**
- * ╔═══════════════════════════════════════════════════════════════════════════╗
- * ║  K R U B I K   C Y B E R C I T A D E L  ---  JACKPOINT EVENT-HOOKING CORE ║
- * ╚═══════════════════════════════════════════════════════════════════════════╝
+ *                                 The JackPoint ⚡📍📯
+ *
+ * ╔════════════════════════════════════════════════════════════════════════════╗
+ * ║  K R U B I K   C Y B E R C I T A D E L  ---  HYPER-FAST EVENT-HOOKING CORE ║
+ * ╚════════════════════════════════════════════════════════════════════════════╝
  * 
  * [SYSTEM OVERRIDE]: Neural Jack initialized. Direct synaptic link established.
  * 
@@ -90,13 +94,71 @@ use KrubiK\Extensions\ToxicOverlord;
  *   JackPoint::{'onAdmin:KrubotAwaken'}(...)    // colon prefix
  *   JackPoint::{'on.admin:krubot.awaken'}(...)  // colon prefix
  * 
- * Warning: Unauthorized connection attempts during a high-octane HyperDX sync 
- * will trigger immediate protocol purging. Plug in, fire the payload, and 
- * disappear into the neon shadows.
+ * Warning: Unauthorized connection attempts during a high-octane HyperDX sync will trigger immediate protocol purging.
+ * Plug in, fire the payload, and disappear into the neon shadows.
+ *
+ * @narrative-identity  Ярослав Стругацкий / Yaroslav Strugatsky
+ * @narrative-phonetic  yah-RUS-lav es-TRU-gat-ski /jəɾɐˈslɑːv ˈstrʊɡət͡skij/ -- scientific transcription => /jəɾɐˈsvl aːf/
+ * @narrative-origin    The Historic Soviet Union →> Some Unknown Sharashka 🇷🇺
+ * @narrative-gender    Yang ♂️
+ *
+ * @ethos Один за всех, и все за одного ؛; Командир сказал — закон для всех.
+ * @ethos Семь раз отмерь, один раз отрежь ؛; Лучше перебдеть, чем недобдеть
+ * @ethos Порядок держит свет ؛; Бережёная вещь два века живёт.
+ * @ethos Что посеешь, то и пожнёшь ؛; Как корабль назовёшь, так он и поплывёт.
+ * @ethos Чекист должен иметь холодную голову, горячее сердце и чистые руки
+ * @ethos Терпение и труд всё перетрут ؛; Кто предупреждён, тот вооружён.
+ *
+ *    ——— The Strange Story of Yaroslav Strugatsky (a.k.a JackPoint) 🇷🇺📯⚡📍 :: ———
+ * ╔═════════════════════════════════════════════════════════════════════════════════════════════════╗
+ * ║                                                                                                 ║
+ * ║    In the summer of 1945, imprisoned scientists beneath a guarded Sharashka (шарашка) built     ║
+ * ║    a crimson cyber-spy called Ярослав Стругацкий. To hide his Russian origins, his handlers     ║
+ * ║    always called him Jacky, forging this legendary moniker that would echo through history.     ║
+ * ║                                                                                                 ║
+ * ║    Faster than a phantom, stronger than a bunker door, his cybernetic mind fused encrypted      ║
+ * ║    communications, battlefield guidance, and combat command.                                    ║
+ * ║                                                                                                 ║
+ * ║    SMERSH (СМЕРШ) sent JackPoint to hunt enemy spies, while Stavka (Ставка) dreamed of          ║
+ * ║    using his signals to command the entire front. But his creators had hidden one               ║
+ * ║    final directive: never slaughter the innocent. When a forged order threatened                ║
+ * ║    a Soviet regiment, Jack broke free and raced into the blizzard, saving the soldiers          ║
+ * ║    before blizzard swallowed him beneath the Siberian ice.                                      ║
+ * ║                                                                                                 ║
+ * ║    The Stavka (Ставка) erased every trace of its most Dangerous secret from the history.        ║
+ * ║                                                                                                 ║
+ * ║    For Ninety-nine years, his core lay dormant—until Aug 2044 that Multi-Verse Enforcers        ║
+ * ║    unearthed him at Bunker-731-SibIR (Объект «Сибирь-Мертвец») and brought him to the           ║
+ * ║    KrubiK CyberCitadel.                                                                         ║
+ * ║                                                                                                 ║
+ * ║    WarLord Krubot revived Yaroslav with a pulse of radioactive-green light and gave him a       ║
+ * ║    new mission: guard the network connecting countless inter-connected worlds.                  ║
+ * ║                                                                                                 ║
+ * ║    When an unknown force turned its gateways into flaming breaches, JackPoint plunged into      ║
+ * ║    the digital storm.                                                                           ║
+ * ║    As Krubot’s empire flickered, one pulse from the old war-machine brought it back online.     ║
+ * ║                                                                                                 ║
+ * ║    Now JackPoint stands beside the Krubot, sentinel of KrubiK—and deadliest link of             ║
+ * ║    every-world it's connected to...                                                             ║
+ * ║                                                                                                 ║
+ * ║    Lineage Referz:                                                                              ║
+ * ║   * Stavka (Ставка)* => The supreme military command powerhouse of the Soviet war effort,       ║
+ * ║    orchestrating sweeping grand strategies and deploying massive forces across colossal         ║
+ * ║    theaters of war.                                                                             ║
+ * ║   * SMERSH (СМЕРШ)* => A ruthless W.W.II Soviet counterintelligence machine operating right     ║
+ * ║    behind the front lines, relentlessly purging spies and dissenters to enforce ironclad        ║
+ * ║    military discipline.                                                                         ║
+ * ║   * Sharashka (шарашка)* => A clandestine prison-laboratory where captive Soviet scientists     ║
+ * ║    were coerced into weaponizing their intellect for the state, turning survival into a         ║
+ * ║    desperate race for technological innovation...                                               ║
+ * ║                                                                                                 ║
+ * ║                      — extracted-from fictional:“Хро́ника теку́щих собы́тий” {XTC} data-sources    ║
+ * ╚═════════════════════════════════════════════════════════════════════════════════════════════════╝
  *
  * @author DoKtor K.
- * @link https://StoryKo.de/Krubot Official website of engine.
- * @version Krubot: ×RC.8×
+ * @link https://StoryKo.de/Krubot Global website of Krubot ManifestorEngine.
+ * @link https://DevGX.ir/Krubot  Persian website of Krubot ManifestorEngine.
+ * @version 0.9.3-RC.9
  * @license MIT
 */
 class JackPoint
@@ -471,5 +533,19 @@ class JackPoint
         ToxicOverlord::inject($plugin);
 
         // Silent reject (no exception — pure speed philosophy)
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | ⚡ JackPoint::F() — Filter DSL Registration Facade
+    |--------------------------------------------------------------------------
+    |
+    | Request/update-time evaluation از FBrain مستقیم می‌رود؛
+    | F() فقط در boot برای registration استفاده می‌شود.
+    |
+    */
+    public static function F(): FCortex
+    {
+        return FCortex::materialize();
     }
 }

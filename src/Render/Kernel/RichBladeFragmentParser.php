@@ -55,7 +55,7 @@ class RichBladeFragmentParser implements SyntaxWarden
 
         // Step 2: Execute the entire process inside a closure to prevent variable leakage.
         // This closure will return the final array of entities.
-        $result = (function() use ($compiledPhpFragment) {
+        $result = (static function() use ($compiledPhpFragment) {
             
             // Get the ReactorFlux instance.
             $flux = ReactorFlux::spawn();

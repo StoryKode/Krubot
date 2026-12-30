@@ -19,6 +19,7 @@ use RubikaBot\Bot as VanguardCore; // کتابخانه اصلی
 use KrubiK\Drivers\Arcane\NeonVitality;   // سوپر تریت
 use KrubiK\Drivers\Arcane\MetaTextTransformer; // Rubika text parsing is RubikaDriver's responsibility
 use KrubiK\Drivers\Strategies\DeferredResponse;
+use InvalidArgumentException;
 
 class RubikaDriver extends VanguardCore implements BotDriverInterface, VanguardInterface
 {
@@ -75,6 +76,15 @@ class RubikaDriver extends VanguardCore implements BotDriverInterface, VanguardI
         'getChat'                => 'getGroupInfo',
         'getFile'                => 'getFileUrl',
         'kickChatMember'         => 'banChatMember',    // TG legacy alias
+    ];
+
+    /**
+     * Deep-link prefix mappings required for smooth in-app navigation on Rubika clients.
+    */
+    private const DEEP_LINK_MAPPINGS = [
+        'https://rubika.ir/joing/' => 'rubika://g.rubika.ir/',
+        'https://rubika.ir/joinc/' => 'rubika://c.rubika.ir/',
+        'https://rubika.ir/post/'  => 'rubika://p.rubika.ir/',
     ];
 
     // -------------------------------------------------------------------------
@@ -169,7 +179,7 @@ class RubikaDriver extends VanguardCore implements BotDriverInterface, VanguardI
      * Execution chain:
      *   RubikaDriver::makeRequest()
      *     → resolveMethod()        translate method name between Rubika/Telegram
-     *     → normalizeParams()      strip/rename/transform fields for Rubika API
+     *     → normalizePayload()      strip/rename/transform fields for Rubika API
      *     → Krubot::pulseApi()  Instead of :: core()::makeRequest()
      *
      * @param  string  $method  نام متد API , Internal or Telegram-style method name
@@ -179,7 +189,7 @@ class RubikaDriver extends VanguardCore implements BotDriverInterface, VanguardI
     public function makeRequest(string $method, array $params = []): array|DeferredResponse
     {
         $rubikaMethod = $this->resolveMethod($method);
-        $rubikaParams = $this->normalizeParams($rubikaMethod, $params);
+        $rubikaParams = $this->normalizePayload($params, $rubikaMethod);
 
         /// return $this->forceCallMethod('apiRequest', [$rubikaMethod, $rubikaParams], $this); // ---Obsolete---
         // Hand off to InteractsWithApi modern ApiRequest
@@ -214,14 +224,49 @@ class RubikaDriver extends VanguardCore implements BotDriverInterface, VanguardI
     /**
      * Transform a raw internal param bag into a Rubika-wire-ready payload.
      *
+     * Signature matches MultiverseEnforcer::normalizePayload. The optional
+     * $methodName is available for future method-aware rules (e.g. deciding
+     * between text vs caption metadata), but the current ruleset is
+     * params-only, so it is not referenced.
+     *
+     * Pipeline order matters:
+     *   1. Parse text/caption → extract metadata
+     *   2. Keyboard normalization (inline_keyboard → inline_keypad shape)
+     *   3. chat_keypad type annotation
+     *   4. file_inline resolution
+     *   5. Strip Telegram-only fields
+    **-//-**
+     * Transform a raw internal param bag into a Rubika-wire-ready payload.
+     *
      * Pipeline order matters:
      *   1. Parse text/caption → extract metadata (SoC: replaces MetaTextTransformer in trait)
      *   2. Keyboard normalization (inline_keyboard → inline_keypad shape)
      *   3. chat_keypad type annotation
      *   4. file_inline resolution
      *   5. Strip Telegram-only fields
+    **-//-**
+    * Transform a raw internal param bag into a Rubika-wire-ready payload.
+    *
+    * Signature matches the Contract (MultiverseEnforcer::normalizePayload):
+    *   (array $params): array
+    *
+    * The method name translation lives in resolveMethod(); it happens BEFORE
+    * this call in makeRequest(), so normalizePayload doesn't need method
+    * context — it operates purely on the param bag. This was already the
+    * de-facto behavior in the old normalizePayload (the $rubikaMethod param
+    * was never referenced), so the Contract signature is a natural fit.
+    *
+    * Pipeline order matters:
+    *   1. Parse text/caption → extract metadata (SoC: replaces MetaTextTransformer in trait)
+    *   2. Keyboard normalization (inline_keyboard → inline_keypad shape)
+    *   3. chat_keypad type annotation
+    *   4. file_inline resolution
+    *   5. Strip Telegram-only fields
+    *
+    * @param array<string, mixed> $params
+    * @return array<string, mixed>
     */
-    protected function normalizeParams(string $rubikaMethod, array $params): array
+    public function normalizePayload(array $params, ?string $methodName = null): array
     {
         // ── 1. Text/caption → Rubika metadata (Rubika enforcer owns this, not the Warlord) ──
         //
@@ -244,11 +289,31 @@ class RubikaDriver extends VanguardCore implements BotDriverInterface, VanguardI
             }
         }
 
+        if (!isset($params['inline_keyboard']) && isset($params['reply_markup']['inline_keyboard'])) {
+
+            $params['inline_keyboard'] = $params['reply_markup']['inline_keyboard'];
+
+            unset($params['reply_markup']['inline_keyboard']);
+
+            if ($params['reply_markup'] === [])
+                unset($params['reply_markup']);
+        }
+
         // ── 2. Inline keyboard
         // ────────────────────────────────────────────────────
-        // ── Inline keyboard: rename key + normalize button shape ───────────
-        if (isset($params['inline_keyboard'])) {
-            $params['inline_keypad'] = $this->normalizeInlineKeypad($params['inline_keyboard']);
+        // ── Inline keyboard: Normalize inline keyboard to Rubika's native Keypad shape/schema ──
+        if (isset($params['inline_keypad']) || isset($params['inline_keyboard'])) {
+            $keypad = $params['inline_keypad'] ?? $params['inline_keyboard'];
+
+            if (!is_array($keypad)) {
+                throw new InvalidArgumentException(
+                    'Rubika inline_keypad must be an array.'
+                );
+            }
+
+            $params['inline_keypad'] = $this->normalizeInlineKeypad($keypad);
+
+            // Never leak Telegram's inline_keyboard into the wire payload.
             unset($params['inline_keyboard']);
         }
 
@@ -287,12 +352,367 @@ class RubikaDriver extends VanguardCore implements BotDriverInterface, VanguardI
     // =========================================================================
 
     /**
+     * Normalize legacy and native keyboards into Rubika's wire schema.
+     *
+     * Preserves valid native structures and repairs only recognized
+     * aliases, malformed row shapes and legacy Link destinations.
+    */
+    protected function normalizeInlineKeypad(array $keypad): array
+    {
+        $hasNativeRows = array_key_exists('rows', $keypad);
+
+        if ($hasNativeRows && !is_array($keypad['rows'])) {
+            throw new InvalidArgumentException(
+                'Rubika inline_keypad.rows must be an array.'
+            );
+        }
+
+        $hasLegacyButtons = !$hasNativeRows
+            && array_key_exists('buttons', $keypad);
+
+        if ($hasLegacyButtons && !is_array($keypad['buttons'])) {
+            throw new InvalidArgumentException(
+                'Legacy inline keypad buttons must be an array.'
+            );
+        }
+
+        // Accept native Keypad, legacy root buttons and Telegram-style rows.
+        $rows = $hasNativeRows
+            ? $keypad['rows']
+            : ($hasLegacyButtons ? $keypad['buttons'] : $keypad);
+
+        $buttonFields = [
+            'id', 'ButtonID', 'type', 'ButtonType',
+            'button_text', 'ButtonText', 'text',
+            'callback_data', 'url', 'link_url',
+            'button_link', 'link_data', 'link', 'action',
+        ];
+
+        // A flat list of buttons represents one row, not multiple rows.
+        $first = $rows === [] ? false : reset($rows);
+
+        if (
+            is_array($first)
+            && array_intersect($buttonFields, array_keys($first)) !== []
+        ) {
+            $rows = [$rows];
+        }
+
+        // Rubika's official ButtonTypeEnum uses these case-sensitive values.
+        $typeMap = [
+            'simple'       => 'Simple',
+            'selection'    => 'Selection',
+            'calendar'     => 'Calendar',
+            'numberpicker' => 'NumberPicker',
+            'stringpicker' => 'StringPicker',
+            'location'     => 'Location',
+            'cameraimage'  => 'CameraImage',
+            'cameravideo'  => 'CameraVideo',
+            'galleryimage' => 'GalleryImage',
+            'galleryvideo' => 'GalleryVideo',
+            'file'         => 'File',
+            'audio'        => 'Audio',
+            'recordaudio'  => 'RecordAudio',
+            'textbox'      => 'Textbox',
+            'link'         => 'Link',
+            'url'          => 'Link',
+        ];
+
+        $normalizedRows = [];
+
+        foreach ($rows as $rowIndex => $row) {
+            if (!is_array($row)) {
+                throw new InvalidArgumentException(
+                    "Invalid inline keypad row at index {$rowIndex}."
+                );
+            }
+
+            // Native KeypadRow: preserve its existing structure.
+            if (array_key_exists('buttons', $row)) {
+                if (!is_array($row['buttons'])) {
+                    throw new InvalidArgumentException(
+                        "Invalid buttons collection in row {$rowIndex}."
+                    );
+                }
+
+                $buttons = $row['buttons'];
+                $normalizedRow = $row;
+            } elseif (
+                count($row) === 1
+                && isset($row[0])
+                && is_array($row[0])
+                && isset($row[0]['buttons'])
+                && is_array($row[0]['buttons'])
+            ) {
+                // Legacy wrapper: [[['buttons' => [...]]]].
+                $buttons = $row[0]['buttons'];
+                $normalizedRow = ['buttons' => []];
+            } else {
+                // Telegram-style row: [button, button, ...].
+                $buttons = $row;
+                $normalizedRow = ['buttons' => []];
+            }
+
+            // Also accept a single associative Button instead of a list.
+            if (
+                $buttons !== []
+                && !array_is_list($buttons)
+                && array_intersect($buttonFields, array_keys($buttons)) !== []
+            ) {
+                $buttons = [$buttons];
+            }
+
+            $normalizedButtons = [];
+
+            foreach ($buttons as $buttonIndex => $button) {
+                if (!is_array($button)) {
+                    throw new InvalidArgumentException(
+                        "Invalid button at row {$rowIndex}, index {$buttonIndex}."
+                    );
+                }
+
+                // Preserve the existing ID whenever it is usable.
+                // In particular, never replace an existing ID with a new hash.
+                $id = $button['id'] ?? null;
+
+                if (!is_scalar($id) || trim((string) $id) === '') {
+                    $id = $button['ButtonID'] ?? null;
+                }
+
+                if (!is_scalar($id) || trim((string) $id) === '') {
+                    $id = $button['callback_data'] ?? null;
+                }
+
+                // #اصلاحیه شناسه_باتن#: جلوگیری از قرارگیری URL یا مقادیر نامعتبر به عنوان ButtonID
+                if (empty($id) || str_starts_with($id, 'http://') || str_starts_with($id, 'https://') || mb_strlen($id) > 64) {
+                    $buttonText = $btn['text'] ?? $btn['ButtonText'] ?? $btn['button_text'] ?? 'btn';
+                    
+                    // Generate a deterministic ID only when every existing ID is absent.
+                    /// $id = uniqid('btn_', true);
+                    $id = 'btn_' . substr(
+                        hash(
+                            'sha256',
+                            $buttonText . "\0"
+                                . ($url ?? '') . "\0"
+                                . $rowIndex . "\0"
+                                . $buttonIndex
+                        ),
+                        0, 20
+                    );
+                }
+
+                if (is_scalar($id) && !is_string($id)) {
+                    $id = (string) $id;
+                }
+
+                $buttonText = $button['button_text']
+                    ?? $button['ButtonText']
+                    ?? $button['text']
+                    ?? '';
+
+                $buttonText = is_scalar($buttonText)
+                    ? (string) $buttonText
+                    : '';
+
+                // Inspect existing native and legacy Link representations.
+                $buttonLink = is_array($button['button_link'] ?? null)
+                    ? $button['button_link']
+                    : [];
+
+                $linkData = is_array($button['link_data'] ?? null)
+                    ? $button['link_data']
+                    : [];
+
+                $legacyLink = is_array($button['link'] ?? null)
+                    ? $button['link']
+                    : [];
+
+                $joinData = $buttonLink['joinchannel_data']
+                    ?? $button['joinchannel_data']
+                    ?? null;
+
+                $openChatData = $buttonLink['open_chat_data']
+                    ?? $button['open_chat_data']
+                    ?? null;
+
+                $rawType = $button['type'] ?? null;
+
+                if (!is_string($rawType) || $rawType === '') {
+                    $rawType = $button['ButtonType'] ?? null;
+                }
+
+                $typeKey = is_string($rawType)
+                    ? strtolower(trim($rawType))
+                    : '';
+
+                // Only inspect legacy URL aliases when the button could be a Link.
+                $probeLink = $typeKey === ''
+                    || $typeKey === 'link'
+                    || $typeKey === 'url';
+
+                $url = null;
+
+                if ($probeLink) {
+                    foreach ([
+                        $buttonLink['link_url'] ?? null,
+                        $buttonLink['url'] ?? null,
+                        $button['link_url'] ?? null,
+                        $button['url'] ?? null,
+                        $linkData['link_url'] ?? null,
+                        $linkData['url'] ?? null,
+                        $legacyLink['link_url'] ?? null,
+                        $legacyLink['url'] ?? null,
+                        is_string($button['link'] ?? null)
+                            ? $button['link']
+                            : null,
+                    ] as $candidate) {
+                        if (
+                            is_string($candidate)
+                            && trim($candidate) !== ''
+                        ) {
+                            $url = trim($candidate);
+                            break;
+                        }
+                    }
+
+                    // Legacy OpenURL action: recover its URL, not its action shape.
+                    if ($url === null) {
+                        $action = is_array($button['action'] ?? null)
+                            ? $button['action']
+                            : [];
+
+                        $actionType = $action['Type']
+                            ?? $action['type']
+                            ?? null;
+
+                        if (
+                            is_string($actionType)
+                            && strcasecmp($actionType, 'OpenURL') === 0
+                        ) {
+                            $candidate = $action['Data']
+                                ?? $action['data']
+                                ?? null;
+
+                            if (
+                                is_string($candidate)
+                                && trim($candidate) !== ''
+                            ) {
+                                $url = trim($candidate);
+                            }
+                        }
+                    }
+                }
+
+                $hasLinkTarget = $url !== null
+                    || is_array($joinData)
+                    || is_array($openChatData);
+
+                $type = $typeKey !== ''
+                    ? ($typeMap[$typeKey] ?? $rawType)
+                    : ($hasLinkTarget ? 'Link' : 'Simple');
+
+                // Canonical Rubika button fields.
+                $button['id'] = $id;
+                $button['type'] = $type;
+                $button['button_text'] = $buttonText;
+
+                if ($type === 'Link') {
+                    $buttonLinkPayload = [];
+
+                    if ($url !== null) {
+                        // Engage DEEP_LINK_MAPPINGS prefix replacement to Match ButtonLinkData::normalizeRubikaDeepLink()
+                        foreach (self::DEEP_LINK_MAPPINGS as $prefix => $replacement) {
+                            if (str_starts_with($url, $prefix)) {
+                                $url = $replacement . substr($url, strlen($prefix));
+                                break;
+                            }
+                        }
+
+                        // Match ButtonLinkData::toArray() exactly for URL links.
+                        /// $buttonLinkPayload['link_url'] = $url;
+                        // Preserve Rubika's LinkData payload: url + type.
+                        $buttonLinkPayload = [
+                            'link_url'  => $url,
+                            'type' => 'Link', /// $linkData['type'] ?? 
+                        ];
+                    }
+
+                    // Preserve Rubika's native non-URL Link payloads.
+                    if (is_array($joinData)) {
+                        $buttonLinkPayload['joinchannel_data'] = $joinData;
+                    }
+                    if (is_array($openChatData)) {
+                        $buttonLinkPayload['open_chat_data'] = $openChatData;
+                    }
+
+                    // Repair only recognized representations; preserve unknown
+                    // native/future Link variants instead of guessing their schema.
+                    if ($buttonLinkPayload !== []) {
+                        $button['button_link'] = $buttonLinkPayload;
+
+                        unset(
+                            $button['url'],
+                            $button['link_url'],
+                            $button['link_data'],
+                            $button['link'],
+                            $button['action'],
+                            $button['joinchannel_data'],
+                            $button['open_chat_data']
+                        );
+                    }
+                }
+
+                if (isset($button['width'])) {
+                    $button['width'] = floatval($button['width']); // PowerButton::col() grid value
+                }
+
+                // Remove recognized legacy aliases without rebuilding the button.
+                unset(
+                    $button['ButtonID'],
+                    $button['ButtonType'],
+                    $button['ButtonText'],
+                    $button['text'],
+                    $button['callback_data']
+                );
+
+                $normalizedButtons[] = $button;
+            }
+
+            $normalizedRow['buttons'] = $normalizedButtons;
+            $normalizedRows[] = $normalizedRow;
+        }
+
+        // Native Keypad: preserve root options and existing extra fields.
+        if ($hasNativeRows) {
+            $keypad['rows'] = $normalizedRows;
+
+            // "buttons" is not a root-level Keypad field.
+            unset($keypad['buttons']);
+
+            return $keypad;
+        }
+
+        // Legacy input: return only known Keypad-level options and normalized rows.
+        $normalizedKeypad = [];
+
+        foreach (['resize_keyboard', 'one_time_keyboard'] as $option) {
+            if (array_key_exists($option, $keypad)) {
+                $normalizedKeypad[$option] = $keypad[$option];
+            }
+        }
+
+        $normalizedKeypad['rows'] = $normalizedRows;
+
+        return $normalizedKeypad;
+    }
+
+    /**
      * Normalize an inline keyboard to Rubika's `inline_keypad` object shape.
      *
      * Already-native (has `buttons` key): pass through.
      * TG-style (array of rows of buttons): convert to Rubika button objects.
     */
-    protected function normalizeInlineKeypad(array $keypad): array
+    protected function normalizeInlineKeypadOLDXXXXXXXXXXXXXXXXX(array $keypad): array
     {
 
         if (isset($keypad['buttons'])) {

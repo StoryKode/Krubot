@@ -60,13 +60,10 @@ class SimpleSampleNexus
                 PowerButton::simple('LTPS', 'Hive TPS :)'),// ->requestLocation()
             ]);
             $kb->button('❌ Drop {item[name]}')->action('remove', ['id' => '-11']);
-            if(0) dd([
-                "#[OnCommand('keyboard')]",
-                $kb
-            ]);
-            // dd($bot->keyboard($kb)); /// ->reply("کیبورد باز شد")->send();
-
-            $bot->keyboard($kb)->reply("کیبورد باز شد")->send();
+            $bot
+                ->keyboard($kb)
+                ->reply("کیبورد باز شد")
+            ->send();
         }
         catch(\Throwable $e) {
             dd($e);

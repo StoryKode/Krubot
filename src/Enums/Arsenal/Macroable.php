@@ -30,8 +30,9 @@ use Closure;
  * lifeless values into unstoppable, hyper-intelligent entities! 🚀
  *
  * @author DoKtor K.
- * @link https://StoryKo.de/Krubot Official website of engine.
- * @version Krubot: ×RC.9×
+ * @link https://StoryKo.de/Krubot Global website of Krubot ManifestorEngine.
+ * @link https://DevGX.ir/Krubot  Persian website of Krubot ManifestorEngine.
+ * @version 0.9.3-RC.9
  * @license MIT
 */
 trait Macroable
@@ -118,8 +119,20 @@ trait Macroable
         $macro = EnumOvermind::implant(static::class, $method);
 
         if ($macro instanceof Closure) {
+
+            // 🧬 SYMBIOSIS: Only bind $this when the closure is NOT declared `static`.
+            // A `static fn` has no $this-slot; PHP 8.2+ throws ErrorException on attempt.
+            // Since PHP 8.1 ReflectionFunction::isStatic() works on closures (Bug #81200 fix).
+            $isStaticClosure = (new \ReflectionFunction($macro))->isStatic();
+
+            if ($isStaticClosure) {
+                // 🌌 Static closure: bind scope only (no instance), so `static::class` resolves.
+                return Closure::bind($macro, null, static::class)(...$parameters);
+            }
+
             // 🧬 SYMBIOSIS: Bind the current Enum instance ($this) directly into the Closure.
             // It creates a perfect, seamless fusion between the logic and the state.
+            // 🧬 Non-static closure: full instance+scope bind — $this is the Current Enum case.
             return Closure::bind($macro, $this, static::class)(...$parameters);
         }
 

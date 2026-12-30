@@ -2,7 +2,7 @@
 
 namespace KrubiK\Routing;
 /*
-| Krubot BotEngine: The Architect's Lexicon [×vRC.8×] 🚀📜
+| Krubot BotEngine: The Architect's Lexicon [×vRC.9×] 🚀📜
 |--------------------------------------------------------------------------
 | This is **a Playground For Mastery**, a laboratory of ***Software Dev Artistry***;
 | not a weapon for production's final battles.
@@ -15,8 +15,9 @@ namespace KrubiK\Routing;
 
 /**
  * @author DoKtor K.
- * @link https://StoryKo.de/Krubot Official website of engine.
- * @version Krubot: ×RC.8×
+ * @link https://StoryKo.de/Krubot Global website of Krubot ManifestorEngine.
+ * @link https://DevGX.ir/Krubot  Persian website of Krubot ManifestorEngine.
+ * @version 0.9.3-RC.9
  * @license MIT
 */
 class RouteBox
@@ -58,5 +59,28 @@ class RouteBox
     {
         // Implementation depends on Scope logic requirements
         return $this;
+    }
+
+    /**
+     * Apply platform restrictions to all routes within the group box.
+     * Directly delegates to Route::platforms() for O(1) dispatch checks.
+    */
+    public function platforms(string|array|Platform $platforms): self
+    {
+        foreach ($this->routes as $route) {
+            $route->platforms($platforms);
+        }
+
+        return $this;
+    }
+
+    /**
+     * Expose underlying Route instances when direct inspection is needed.
+     *
+     * @return Route[]
+    */
+    public function getRoutes(): array
+    {
+        return $this->routes;
     }
 }

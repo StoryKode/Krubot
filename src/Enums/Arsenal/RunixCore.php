@@ -47,8 +47,9 @@ use function KrubiK\Render\Helpers\{
  * ╚══════════════════════════════════════════════════════════════════════╝
  *
  * @author DoKtor K.
- * @link https://StoryKo.de/Krubot Official website of engine.
- * @version Krubot: ×RC.9×
+ * @link https://StoryKo.de/Krubot Global website of Krubot ManifestorEngine.
+ * @link https://DevGX.ir/Krubot  Persian website of Krubot ManifestorEngine.
+ * @version 0.9.3-RC.9
  * @license MIT
 */
 trait RunixCore
@@ -785,7 +786,8 @@ trait RunixCore
     */
     public function lexicon(): ?string
     {
-        return OmniRadar::xray($this, Lexicon::class)?->entry;
+        $entries = OmniRadar::xray($this, Lexicon::class);
+        return empty($entries) ? null : reset($entries);
     }
 
     /**
@@ -856,6 +858,28 @@ trait RunixCore
         }
 
         return $array;
+    }
+
+    /**
+     * [FRONT-END OPTIONS FORGE]
+     * Converts the enum into a clean array of {value|key, label} objects
+     * ready for Vue / React / Alpine & any front/JS framework.
+     *
+     * @param string $valueKeyName The name of the value field you need to present (oftenly 'value' or 'key')
+     * @return array<int, array{value?: string|int, key?: string|int, label: string}>
+    */
+    public static function toFrontendMap(string $valueKeyName = 'value'): array
+    {
+        $result = [];
+
+        foreach (static::asLexiconArray() as $val => $label) {
+            $result[] = [
+                $valueKeyName => $val,
+                'label'   => $label,
+            ];
+        }
+
+        return $result;
     }
 
     /**
@@ -1040,12 +1064,23 @@ trait RunixCore
     }
 
     /**
-     * @template T of object
+     * [TARGETED ATTRIBUTE XRAY — ARGS ONLY]
      *
+     * Returns the constructor-arguments array produced by
+     * `ReflectionAttribute::getArguments()` for the first matching attribute
+     * on this case — OR null if the attribute is absent.
+     *
+     * CONTRACT (fixed):
+     *   • Return type is `?array` — aligned with `OmniRadar::xray()`.
+     *   • NEVER instantiates the attribute (no `newInstance()`, no `new $attrClass()`).
+     *   • Zero side effects, zero allocations beyond `getArguments()` payload.
+     *   • O(1) after first call — `OmniRadar::scan()` memoizes per (case,attr).
+     *
+     * @template T of object
      * @param class-string<T> $attrClass
-     * @return T|null
+     * @return array<int|string, mixed>|null Positional or named constructor args.
     */
-    public function xray(string $attrClass): ?object
+    public function xray(string $attrClass): ?array
     {
         return OmniRadar::xray($this, $attrClass);
     }

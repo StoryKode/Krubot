@@ -240,7 +240,7 @@ trait MetaTextTransformer
                             'type' => 'Link',
                             'from_index' => $startIndex,
                             'length' => $length,
-                            'link_data' => ['url' => $url],
+                            'link_url'   => $url,
                         ];
                     }
                 }

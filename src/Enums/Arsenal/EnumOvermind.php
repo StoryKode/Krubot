@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace KrubiK\Enums;
+namespace KrubiK\Enums\Arsenal;
 /*
 | Krubot BotEngine: The Architect's Lexicon [×vRC.9×] 🚀📜
 |--------------------------------------------------------------------------
@@ -26,8 +26,9 @@ use KrubiK\Antimatter\OverMind;
  * for Enum augmentations without affecting other entity types.
  *
  * @author DoKtor K.
- * @link https://StoryKo.de/Krubot Official website of engine.
- * @version Krubot: ×RC.9×
+ * @link https://StoryKo.de/Krubot Global website of Krubot ManifestorEngine.
+ * @link https://DevGX.ir/Krubot  Persian website of Krubot ManifestorEngine.
+ * @version 0.9.3-RC.9
  * @license MIT
 */
 final class EnumOvermind extends OverMind

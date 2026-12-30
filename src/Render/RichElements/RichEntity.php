@@ -24,7 +24,7 @@ namespace KrubiK\Render\RichElements;
 | on a foundation of pure power **Far Stronger Than Anything That Came Before.**
 | Starting with Laravel 12 Capabilities.
 |
-| What you see here is the **×ReleaseCandiate v0.8×** release. Why release it now?
+| What you see here is the **×ReleaseCandiate v0.9×** release. Why release it now?
 | Because keeping this evolution a secret any longer would be a
 | betrayal to the very community it was born to serve.
 | 
@@ -54,6 +54,13 @@ use function KrubiK\Render\Helpers\{
 
 /**
  * Class RichEntity
+ * The Queen of KrubiK Rendering ;
+ *
+ * @narrative-identity  Reina Belmonte
+ * @narrative-phonetic  RAY-nah bel-mon-teh /ˈrei̯na βelˈmõnte/
+ * @narrative-origin    The Spain 🇪🇸
+ * @narrative-gender    Yin ♀️
+ * @ethos               En cada tierra, su uso ؛; Donde fueres, haz lo que vieres.
  * 
  * Standard base class for serializable structures with built-in normalization.
  *
@@ -62,8 +69,9 @@ use function KrubiK\Render\Helpers\{
  * This is a core utility for handling the recursive nature of RichText.
  *
  * @author DoKtor K.
- * @link https://StoryKo.de/Krubot Official website of engine.
- * @version Krubot: ×RC.8×
+ * @link https://StoryKo.de/Krubot Global website of Krubot ManifestorEngine.
+ * @link https://DevGX.ir/Krubot  Persian website of Krubot ManifestorEngine.
+ * @version 0.9.3-RC.9
  * @license MIT
 */
 abstract class RichEntity implements Arrayable, Stringable, Htmlable, Renderable

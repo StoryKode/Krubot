@@ -507,9 +507,14 @@ final class Platform implements Stringable
         // Extremely useful in controllers or middleware. Allows resolving the platform
         // directly from the incoming request context.
         if ($value instanceof \Illuminate\Http\Request) {
-            // We prioritize the route parameter ('/api/{platform}/...'), as it's more explicit.
-            // Then we fall back to a general input field (form data or JSON body).
-            $platformIdentifier = $value->route('platform') ?? $value->input('platform') ?? null;
+
+            // The Hyper-DX Context Injector & Gateway Resolution Matrix ::
+            // 1) Explicit input wins: 'platform' from query string, form-data, or JSON body — the seam that lets
+            //    you replay any gateway payload (e.g. Telegram or Bale) straight from Postman without touching routes.
+            // 2) Canonical route binding: route('driver') mirrors '{driver}' in Krubot routes/api.php —
+            //    the exact parameter that QuantumGatewayController::handleWebhook() is contracted to receive.
+            // 3) Legacy fallback: route('platform') — BC only, for oddball tooling still speaking the old contract.
+            $platformIdentifier = $value->input('platform') ?? $value->route('driver') ?? $value->route('platform') ?? null;
             
             if ($platformIdentifier !== null) {
                 return self::tryFrom($platformIdentifier); // Recursive call with the extracted value.

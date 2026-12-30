@@ -20,18 +20,27 @@ use KrubiK\Helpers\AmethystMatrix as Log;
 use Composer\InstalledVersions as Composer;
 use Throwable;
 
+use KrubiK\Filters\Core\TitanFilter;
+
 /**
  * ⚡️ [ BlackWire: 🕸⚡️🕷 The Neural Ignition Core ] ⚡️
+ * 
+ * @narrative-identity  Алексей Григорьевич Пауков
+ * @narrative-phonetic  Aleksei Grigorievich Paukov /ɐ.lʲɪkˈsʲej ɡrʲɪˈɡorʲjɪvʲɪtɕ pɐʊˈkof/
+ * @narrative-origin    The Russia 🇷🇺
+ * @narrative-gender    Yang ♂️
+ * @ethos               Предупреждён — значит вооружён.
  * 
  * A highly-privileged, zero-gravity ServiceProvider executing BEFORE the Krubot lifecycle. 
  * It systematically scans the `app/Synapses` matrix, wiring JackPoint event-hooks and 
  * injecting scoped, idempotent architectures directly into the system's veins.
  *
  * > "We wire the listeners in darkness; before the system even boots up." 🖤⚡️🕷
- * 
+ *
  * @author DoKtor K.
- * @link https://StoryKo.de/Krubot Official website of engine.
- * @version Krubot: ×RC.9×
+ * @link https://StoryKo.de/Krubot Global website of Krubot ManifestorEngine.
+ * @link https://DevGX.ir/Krubot  Persian website of Krubot ManifestorEngine.
+ * @version 0.9.3-RC.9
  * @license MIT
 */
 final class BlackWire extends ServiceProvider
@@ -53,6 +62,10 @@ final class BlackWire extends ServiceProvider
         $this->loadWordPressApiHelpers(); // Conditionally loads the WordPress API helpers
         $this->wireSynapses();            // Integrates Synapses from app/Synapses/*.php (or your configured paths)
         $this->blazeComposer();           // Conditionally discovers Krubot-Plugins from vendor directory
+
+        TitanFilter::registerSkillBoxes(); // register SkillSeek SplAutoloader
+
+        TitanFilter::install();
     }
 
     public function xboot(): void

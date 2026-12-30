@@ -74,6 +74,53 @@ class ReplyKeyboard extends Keyboard
     }
 
     /**
+     * ReplyKeyboard::hybridRow — spread-aware, null-safe.
+     *
+     * Mirrors Keyboard::hybridRow's four modes, but formats every item
+     * into ReplyKeyboard's wire shape ({text: ...}) eagerly, because
+     * chat_keypad is a different schema from inline_keypad.
+    */
+    public function hybridRow(mixed ...$args): mixed
+    {
+        // ── Legacy passthrough ────────────────────────────────────────
+        if ($args === [] || (count($args) === 1 && $args[0] === null)) {
+            $this->processPendingButtons();
+            return parent::row();
+        }
+
+        // ── Normalize to an iterable of items ────────────────────────
+        $items = $args;
+
+        if (count($args) === 1) {
+            if ($args[0] instanceof Closure) {
+                $collection = [];
+                ($args[0])($collection);
+                $items = $collection;
+            } elseif (is_array($args[0])) {
+                $items = $args[0];
+            }
+        }
+
+        // ── Format each item for the chat_keypad wire shape ──────────
+        $formattedRow = [];
+
+        foreach ($items as $btn) {
+            $formattedRow[] = match (true) {
+                $btn instanceof PowerButton => $btn->toArray(),
+                is_string($btn)             => ['text' => $btn],
+                is_array($btn)              => $btn,
+                default                     => (array) $btn,
+            };
+        }
+
+        if ($formattedRow !== []) {
+            $this->fluentRows[] = $formattedRow;
+        }
+
+        return $this;
+    }
+
+    /**
      * افزودن یک ردیف دکمه به کیبورد.
      * این متد فوق‌العاده هوشمند است و انواع ورودی‌ها را می‌پذیرد.
      *
@@ -81,7 +128,7 @@ class ReplyKeyboard extends Keyboard
      *                               اگر آرایه باشد، می‌تواند شامل رشته (متن ساده) یا آبجکت PowerButton باشد.
      * @return mixed
     */
-    public function hybridRow(array|Closure|null $buttons = null): mixed
+    public function hybridRowXX01t(array|Closure|null $buttons = null): mixed
     {
         // اگر کلوژر باشد، یک آرایه خالی به آن پاس می‌دهیم تا پر شود (الگوی بیلدر)
         if ($buttons instanceof Closure) {
