@@ -48,6 +48,8 @@ class SynthesisCore
             ->rtx('InlineDbCount',          DbCountFilter::make(...))
             ->rtx('InlineDbValueEquals',    DbValueEqualsFilter::make(...))
         ;*/
+
+        return true;
     }
 
     private function __construct() {}

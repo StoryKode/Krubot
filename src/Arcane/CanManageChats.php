@@ -53,7 +53,7 @@ trait CanManageChats
      * @param string|null $chatId Optional Chat ID (uses resolveChatId if null).
      * @return array
      */
-    public function getChatMember(int $userId, ?string $chatId = null): array
+    public function getChatMember(int|string $userId, int|string|null $chatId = null): array
     {
         $realChatId = $this->resolveChatId($chatId);
         return $this->makeRequest('getChatMember', [

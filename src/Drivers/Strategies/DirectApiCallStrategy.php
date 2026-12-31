@@ -26,8 +26,6 @@ class DirectApiCallStrategy implements CallStrategy
         $request = $this->buildRequest();
 
         return $request->post($url, $parameters);
-
-        dd([$method, $parameters, $url, $request, $request->post($url, $parameters)]);
     }
 
     /**

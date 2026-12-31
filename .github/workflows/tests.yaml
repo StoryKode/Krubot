@@ -1,0 +1,403 @@
+# StoryKode/Krubot — https://github.com/StoryKode/Krubot
+# Packagist: storykode/krubot
+# Laravel 12+ / PHP 8.2+ contract · PHP 8.5 = FutureProof bonus only
+
+name: Tests
+
+on:
+  push:
+    branches: [main, master, develop]
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - 'LICENSE*'
+  pull_request:
+    branches: [main, master, develop]
+  workflow_dispatch:
+
+concurrency:
+  group: krubot-tests-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  APP_ENV: testing
+  APP_KEY: "base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+  CACHE_STORE: array
+  QUEUE_CONNECTION: sync
+  SESSION_DRIVER: array
+  DB_CONNECTION: sqlite
+  DB_DATABASE: ':memory:'
+  BROADCAST_CONNECTION: log
+  MAIL_MAILER: array
+  COMPOSER_NO_INTERACTION: "1"
+  COMPOSER_MEMORY_LIMIT: "-1"
+  COMPOSER_PROCESS_TIMEOUT: "0"
+  COMPOSER_NO_AUDIT: "1"
+
+jobs:
+  # ─────────────────────────────────────────────────────────────
+  # CONTRACT MATRIX — PHP 8.2 / 8.3 / 8.4 (sharded by directory)
+  # ─────────────────────────────────────────────────────────────
+  contract:
+    name: PHP ${{ matrix.php }} (contract)
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ['8.2', '8.3', '8.4']
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup PHP ${{ matrix.php }}
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: >-
+            mbstring, xml, ctype, json, dom, fileinfo,
+            pdo, pdo_sqlite, redis, curl, zip, tokenizer, intl
+          coverage: none
+          tools: composer:v2
+          ini-values: memory_limit=512M, opcache.enable_cli=1
+
+      - name: Validate composer.json
+        run: composer validate --strict --no-check-publish
+
+      - name: Cache Composer (downloads + vendor)
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.composer/cache
+            vendor
+          key: composer-${{ runner.os }}-php${{ matrix.php }}-${{ hashFiles('composer.lock') }}
+          restore-keys: |
+            composer-${{ runner.os }}-php${{ matrix.php }}-
+
+      - name: Install dependencies
+        run: composer install --prefer-dist --optimize-autoloader --no-progress
+
+      - name: "Contract suite — PHP ${{ matrix.php }} (sharded by dir)"
+        run: |
+          set -e
+          mkdir -p junit-parts
+          rm -f junit-parts/*.xml
+
+          # 19 shards — هر شارد یک PHP process مستقل → سقف ۵۱۲M per shard
+          # Core عمداً یکپارچه (برای سهولت merge در آینده)
+          DIRS=(
+            "tests/Zone/Attributes"
+            "tests/Zone/Enums"
+            "tests/Zone/Filters/Attributes"
+            "tests/Zone/Filters/Base"
+            "tests/Zone/Filters/Builtin/Basis"
+            "tests/Zone/Filters/Builtin/Fallible"
+            "tests/Zone/Filters/Builtin/Logic"
+            "tests/Zone/Filters/Builtin/Map"
+            "tests/Zone/Filters/Core"
+            "tests/Zone/Filters/EdgeCases"
+            "tests/Zone/Filters/MagicFilter"
+            "tests/Zone/Filters/Skills/DpTree"
+            "tests/Zone/Filters/Skills/Operations"
+            "tests/Zone/Filters/Skills/Provisioners"
+            "tests/Zone/Filters/Skills/RMagic"
+            "tests/Zone/Filters/Skills/Sources"
+            "tests/Zone/Filters/Titanium"
+            "tests/Zone/Invocation"
+            "tests/Zone/Testability"
+          )
+
+          FAILED=0
+          SHARD_COUNT=0
+
+          for d in "${DIRS[@]}"; do
+            [ -d "$d" ] || { echo "::notice::skip missing dir: $d"; continue; }
+
+            # فیلتر صریح دو فایل سینتکس 8.5 (parse error روی 8.2–8.4)
+            mapfile -t FILES < <(find "$d" -type f -name '*Test.php' \
+              ! -path '*/EmFilterPhp85Test.php' \
+              ! -path '*/FPMagicPipe85Test.php' \
+              2>/dev/null | sort)
+
+            if [ "${#FILES[@]}" -eq 0 ]; then
+              echo "::notice::no test files in $d — skipping"
+              continue
+            fi
+
+            name=$(echo "$d" | tr '/' '_')
+            SHARD_COUNT=$((SHARD_COUNT + 1))
+
+            echo "::group::phpunit shard $name (${#FILES[@]} files)"
+            ./vendor/bin/phpunit \
+              --configuration=phpunit.xml.dist \
+              --exclude-group=php85 \
+              --log-junit "junit-parts/${name}.xml" \
+              --no-progress \
+              "${FILES[@]}" || FAILED=1
+            echo "::endgroup::"
+          done
+
+          echo "::notice::Ran $SHARD_COUNT shard(s) for PHP ${{ matrix.php }}"
+
+          shopt -s nullglob
+          PARTS=(junit-parts/*.xml)
+          if [ "${#PARTS[@]}" -eq 0 ]; then
+            echo "::warning::No junit parts produced — creating empty merge output"
+            echo '<?xml version="1.0" encoding="UTF-8"?><testsuites><testsuite name="Krubot merged" tests="0" assertions="0" failures="0" errors="0" skipped="0" time="0"/></testsuites>' \
+              > "junit-${{ matrix.php }}.xml"
+          else
+            php .github/scripts/merge-junit.php \
+              "junit-${{ matrix.php }}.xml" \
+              "${PARTS[@]}"
+          fi
+
+          exit $FAILED
+
+      - name: "Test summary (PHP ${{ matrix.php }})"
+        if: always()
+        run: |
+          {
+            echo "### PHP ${{ matrix.php }} — contract"
+            echo ""
+            echo "Runtime: \`$(php -r 'echo PHP_VERSION;')\`"
+            if [ -f junit-${{ matrix.php }}.xml ]; then
+              php -r '
+                $x = @simplexml_load_file($argv[1]);
+                if (!$x) { exit; }
+                $ts = ($x->getName() === "testsuites") ? ($x->testsuite[0] ?? null) : $x;
+                if (!$ts) { exit; }
+                $t = (int)($ts["tests"]      ?? 0);
+                $a = (int)($ts["assertions"] ?? 0);
+                $f = (int)($ts["failures"]   ?? 0);
+                $e = (int)($ts["errors"]     ?? 0);
+                $s = (int)($ts["skipped"]    ?? 0);
+                echo "- Tests: **$t**\n";
+                echo "- Assertions: **$a**\n";
+                echo "- Failures: $f · Errors: $e · Skipped: $s\n";
+              ' junit-${{ matrix.php }}.xml
+            else
+              echo "_junit.xml not produced_"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload junit artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: junit-php${{ matrix.php }}
+          path: junit-${{ matrix.php }}.xml
+          if-no-files-found: ignore
+
+      - name: Upload junit-parts artifact (debug on failure)
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: junit-parts-php${{ matrix.php }}
+          path: junit-parts/
+          if-no-files-found: ignore
+
+      # ───────────────────────────────────────────────────────────
+      # DYNAMIC BADGE — PHP 8.2 (baseline)
+      # → tests.json · assertions.json · suite.json
+      # ───────────────────────────────────────────────────────────
+      - name: "Publish dynamic test badge to Gist (PHP 8.2)"
+        if: always() && matrix.php == '8.2'
+        continue-on-error: true
+        env:
+          GIST_TOKEN: ${{ secrets.GIST_TOKEN }}
+          GIST_ID: ${{ secrets.GIST_ID }}
+        run: |
+          set -e
+
+          if [ -z "$GIST_TOKEN" ] || [ -z "$GIST_ID" ]; then
+            echo "::warning::Gist secrets not configured — skipping badge update"
+            exit 0
+          fi
+
+          JUNIT="junit-8.2.xml"
+          if [ ! -f "$JUNIT" ]; then
+            echo "::warning::No junit file ($JUNIT) — skipping badge update"
+            exit 0
+          fi
+
+          SCRIPT=".github/scripts/badge-payload.php"
+          if [ ! -f "$SCRIPT" ]; then
+            echo "::error::Missing $SCRIPT — commit it to the repo"
+            exit 1
+          fi
+
+          PAYLOAD="$(php "$SCRIPT" "$JUNIT")"
+          if [ -z "$PAYLOAD" ]; then
+            echo "::error::Empty payload from $SCRIPT"
+            exit 1
+          fi
+
+          HTTP=$(curl -sS -o /tmp/gist-response.json -w "%{http_code}" \
+            -X PATCH \
+            -H "Authorization: Bearer $GIST_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            -H "Content-Type: application/json" \
+            "https://api.github.com/gists/$GIST_ID" \
+            --data-binary "$PAYLOAD")
+
+          if [ "$HTTP" != "200" ]; then
+            echo "::error::Gist update failed (HTTP $HTTP)"
+            cat /tmp/gist-response.json
+            exit 1
+          fi
+
+          echo "::notice::Dynamic badge updated in Gist $GIST_ID (PHP 8.2)"
+
+  # ─────────────────────────────────────────────────────────────
+  # PHP 8.5 BONUS — FutureProof (advisory)
+  # ─────────────────────────────────────────────────────────────
+  php85:
+    name: PHP 8.5 (FutureProof bonus)
+    runs-on: ubuntu-latest
+    continue-on-error: true
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup PHP 8.5
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.5'
+          extensions: >-
+            mbstring, xml, ctype, json, dom, fileinfo,
+            pdo, pdo_sqlite, redis, curl, zip, tokenizer, intl
+          coverage: none
+          tools: composer:v2
+          ini-values: memory_limit=512M, opcache.enable_cli=1
+
+      - name: Cache Composer (downloads + vendor)
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.composer/cache
+            vendor
+          key: composer-${{ runner.os }}-php8.5-${{ hashFiles('composer.lock') }}
+          restore-keys: |
+            composer-${{ runner.os }}-php8.5-
+
+      - name: Install dependencies
+        run: composer install --prefer-dist --optimize-autoloader --no-progress
+
+      - name: "FutureProof suite — PHP 8.5"
+        run: |
+          ./vendor/bin/phpunit \
+            --configuration=phpunit.php85.xml \
+            --log-junit junit-8.5.xml \
+            --no-progress
+
+      - name: "Test summary (PHP 8.5)"
+        if: always()
+        run: |
+          {
+            echo "### PHP 8.5 — FutureProof bonus"
+            echo ""
+            echo "Runtime: \`$(php -r 'echo PHP_VERSION;')\`"
+            if [ -f junit-8.5.xml ]; then
+              php -r '
+                $x = @simplexml_load_file($argv[1]);
+                if (!$x) { exit; }
+                $ts = ($x->getName() === "testsuites") ? ($x->testsuite[0] ?? null) : $x;
+                if (!$ts) { exit; }
+                $t = (int)($ts["tests"]      ?? 0);
+                $a = (int)($ts["assertions"] ?? 0);
+                $f = (int)($ts["failures"]   ?? 0);
+                $e = (int)($ts["errors"]     ?? 0);
+                $s = (int)($ts["skipped"]    ?? 0);
+                echo "- Tests: **$t**\n";
+                echo "- Assertions: **$a**\n";
+                echo "- Failures: $f · Errors: $e · Skipped: $s\n";
+              ' junit-8.5.xml
+            else
+              echo "_junit.xml not produced_"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload junit artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: junit-php8.5
+          path: junit-8.5.xml
+          if-no-files-found: ignore
+
+      # ───────────────────────────────────────────────────────────
+      # DYNAMIC BADGE — PHP 8.5 (FutureProof — count بزرگ‌تر!)
+      # BADGE_VARIANT=85 → tests-85.json · assertions-85.json · suite-85.json
+      # به همان Gist می‌نویسد، ولی نام فایل‌ها متفاوت → بدون تداخل با 8.2
+      # ───────────────────────────────────────────────────────────
+      - name: "Publish dynamic test badge to Gist (PHP 8.5)"
+        if: always()
+        continue-on-error: true
+        env:
+          GIST_TOKEN: ${{ secrets.GIST_TOKEN }}
+          GIST_ID: ${{ secrets.GIST_ID }}
+          BADGE_VARIANT: "85"
+        run: |
+          set -e
+
+          if [ -z "$GIST_TOKEN" ] || [ -z "$GIST_ID" ]; then
+            echo "::warning::Gist secrets not configured — skipping badge update"
+            exit 0
+          fi
+
+          JUNIT="junit-8.5.xml"
+          if [ ! -f "$JUNIT" ]; then
+            echo "::warning::No junit file ($JUNIT) — skipping badge update"
+            exit 0
+          fi
+
+          SCRIPT=".github/scripts/badge-payload.php"
+          if [ ! -f "$SCRIPT" ]; then
+            echo "::error::Missing $SCRIPT — commit it to the repo"
+            exit 1
+          fi
+
+          PAYLOAD="$(php "$SCRIPT" "$JUNIT")"
+          if [ -z "$PAYLOAD" ]; then
+            echo "::error::Empty payload from $SCRIPT"
+            exit 1
+          fi
+
+          HTTP=$(curl -sS -o /tmp/gist-response-85.json -w "%{http_code}" \
+            -X PATCH \
+            -H "Authorization: Bearer $GIST_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            -H "Content-Type: application/json" \
+            "https://api.github.com/gists/$GIST_ID" \
+            --data-binary "$PAYLOAD")
+
+          if [ "$HTTP" != "200" ]; then
+            echo "::error::Gist update failed (HTTP $HTTP)"
+            cat /tmp/gist-response-85.json
+            exit 1
+          fi
+
+          echo "::notice::PHP 8.5 dynamic badge updated in Gist $GIST_ID"
+
+  # ─────────────────────────────────────────────────────────────
+  # GATE — فقط به contract وابسته است
+  # ─────────────────────────────────────────────────────────────
+  ci-ok:
+    name: CI OK
+    runs-on: ubuntu-latest
+    needs: [contract]
+    if: always()
+    steps:
+      - name: Require contract matrix success
+        run: |
+          if [ "${{ needs.contract.result }}" != "success" ]; then
+            echo "contract matrix failed or cancelled"
+            exit 1
+          fi
+          echo "PHP 8.2+ contract matrix OK (8.5 bonus advisory)."

@@ -368,7 +368,7 @@ trait StormJusticeTurbine // HyperionGates | NexusGovernor
 
             // Not in cache, we must verify with the source.
             try {
-                $status = $this->core()->getChatMember($channelId, $userId)['result']['status'] ?? 'left';
+                $status = $this->getChatMember($userId, $channelId)['result']['status'] ?? 'left';
                 if (in_array($status, $allowedStatuses, true)) {
                     // Loyalty confirmed. Remember this success for 5 Minutes.
                     AmethystMatrix::vault($cacheKey, true, 300);

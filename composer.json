@@ -43,7 +43,7 @@
     },
     "autoload-dev": {
         "psr-4": {
-            "KrubiK\\Tests\\": "tests/"
+            "Krubot\\Tests\\": "tests/"
         }
     },
     "extra": {

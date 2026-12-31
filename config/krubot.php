@@ -1297,57 +1297,46 @@ return [
             \KrubiK\Filters\Skills\Sources\MagicDataSources::class,
             \KrubiK\Filters\Skills\Sources\ExclusiveSources::class,
             \KrubiK\Filters\Skills\TitanExaminers::class,
-            \KrubiK\Filters\Skills\TitanMutators::class,
-            // \KrubiK\Filters\Skills\CoreOperations::class,
-            \KrubiK\Filters\Skills\Provisioners\DBridge\SynthesisCore::class,
-            \KrubiK\Filters\Skills\Provisioners\Definitors\ExtendedRouters::class,
-            // DpTreeOperations::class,
-            // ExtendedRouters::class,
-            // InlineRouters::class,
-            // MagicFilterOperations::class,
-            // CoreSources::class,
+            \KrubiK\Filters\Skills\TitanMutators::class
         ],
 
         /*
         |--------------------------------------------------------------------------
-        | Experimental: Register Kernel-Routes Directly via EmFilter Attribute
+        | Experimental: Register Kernel Routes Directly via EmFilter Attributes
         |--------------------------------------------------------------------------
         |
-        | When enabled (true), route registration leverages KrubiK TitanFilters
-        | factories (e.g. F::OnCommand(), F::command(), F::OnText(), F::OnRegEx())
-        | directly inside #[EmFilter(...)] attributes as first-class route matchers
-        | powered by the zero-reflection TitanTurbine engine.
+        | When enabled (true), methods inside Nexus/Plugin classes that carry
+        | ONLY #[EmFilter(...)] attributes (without explicit routing attributes
+        | such as #[OnCommand()], #[OnText()], #[OnRegEx()], etc.) will automatically
+        | analyze their TitanFilter AST and register the corresponding kernel routes
+        | into Krubot/EpicEngine via `GhostRouter` during the `integrateNexus()` phase.
+        |
+        | Route registration leverages KrubiK TitanFilters Provisioners (e.g.
+        | F::OnCommand(), F::cmd(), F::OnText(), F::OnRegEx()) directly inside
+        | #[EmFilter(...)] attributes as first-class route matchers, powered by
+        | the zero-reflection TitanTurbine engine.
         |
         | When disabled (false), route registration strictly requires standard
-        | routing attributes (#[OnText()], #[OnRegEx()], etc.), while #[EmFilter(...)]
-        | executes exclusively AFTER route matching as a post-match filter chain.
+        | routing attributes (#[OnCommand()], #[OnText()], #[OnRegEx()], etc.),
+        | while #[EmFilter(...)] executes exclusively AFTER route matching as a
+        | post-match filter chain.
+        |
+        | Example:
+        |
+        | #[EmFilter(static fn() => F::branch(
+        |     F::OnCommand('verify {txHash}'),
+        |     F::OnRegEx('/^tx:(?P<txHash>[a-f0-9]{64})$/i')
+        | ))]
+        | public function handleExperimentalVerify(Message $message, string $txHash): void
+        | {
+        |     // Matches either "/verify <hash>" OR "tx:<64-hex-chars>"
+        |     // and automatically injects the captured $txHash!
+        | }
+        |
+        | Default: false (safe, backward-compatible behavior).
         |
         */
         'experimental_register_routes_via_filters' => (bool) env(
-            'KRUBOT_EXPERIMENTAL_REGISTER_ROUTES_VIA_FILTERS',
-            false
-        ),
-
-        /***
-         * When enabled (true), methods inside Nexus/Plugin classes that ONLY carry
-         * #[EmFilter(...)] attributes (without explicit routers like #[OnCommand], #[OnText], etc.)
-         * will automatically analyze their TitanFilter AST and register the corresponding
-         * routes into Krubot/EpicEngine during `integrateNexus()` phase.
-         *
-         * eg:
-        #[EmFilter(static fn() => F::branch(
-            F::OnCommand('verify {txHash}'),
-            F::OnRegEx('/^tx:(?P<txHash>[a-f0-9]{64})$/i')
-        ))]
-        public function handleExperimentalVerify(Message $message, string $txHash): void
-        {
-            // Matched either "/verify <hash>" OR "tx:<64-hex-chars>" and injected $txHash!
-        }
-         *
-         *
-         * Default: false (safe backward-compatible behavior).
-        */
-        'experimental_register_routes_via_filters_X' => (bool) env(
             'KRUBOT_EXPERIMENTAL_REGISTER_ROUTES_VIA_FILTERS',
             false
         ),
@@ -1360,9 +1349,6 @@ return [
             'KRUBOT_EXPERIMENTAL_FALLBACK_UPDATE_TYPE',
             'any'
         ),
-
-
-
 
         /**
          * EXPERIMENTAL — opt-in ImportantFilter behavior.

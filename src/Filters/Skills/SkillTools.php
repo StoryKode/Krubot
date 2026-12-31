@@ -559,17 +559,12 @@ final class SkillTools
 
     public static function mimeCheck(mixed $update, string $startsWith, ?string $exact = null): bool
     {
-        $testing = 'DXTV3' === $exact;
-
         $file = self::fileFromUpdate(self::canonicalUpdate($update));
 
         if ($file === null && ($update === null || $update === [])) return false;
 
         $fileName = is_object($file) ? ($file->file_name ?? null)
             : (is_array($file) ? ($file['file_name'] ?? null) : (string) $file);
-
-            if($testing)
-            dd(['$fileName', $file, $update]);
 
         if (!$fileName) return false;
 

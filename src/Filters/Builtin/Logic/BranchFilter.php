@@ -445,37 +445,6 @@ final class BranchFilter extends ImportantFilter
     }
 
     /**
-     * Detects whether a list array starts with a KrubiK Combinator keyword/enum (SpecialCombo syntax)
-     * rather than being a sequential branch pipeline.
-     *
-     * @param array<mixed> $arr
-    */
-    public static function isSpecialComboArray(array $arr): bool
-    {
-        if ($arr === [] || !array_is_list($arr)) {
-            return false;
-        }
-
-        $first = $arr[0];
-
-        if ($first instanceof Combinator) {
-            return true;
-        }
-
-        if (is_string($first)) {
-            $lower = strtolower(trim($first));
-            return in_array($lower, [
-                'every', 'and', 'all', 'allof', '&', '&&',
-                'some', 'or', 'any', 'anyof', '|', '||',
-                'not', 'invert', '!', '~', '&', '&&',
-                'branch', 'filter_map', 'map',
-            ], true);
-        }
-
-        return false;
-    }
-
-    /**
      * Internal clone helper for immutable builder methods.
      *
      * @param list<array{name: string|int, nodes: list<FilterAdaptor>, pure: bool, composite: FilterAdaptor}> $branches
@@ -506,15 +475,41 @@ final class BranchFilter extends ImportantFilter
 
     /**
      * Public accessor: is this array a SpecialCombo expression?
-     * (starts with a Combinator enum OR a symbolic prefix like '&', '||', '~')
+     * 
+     * Detects whether a list array starts with a KrubiK Combinator keyword/enum (SpecialCombo syntax)
+     * rather than being a sequential branch pipeline.
      *
+     * (is it starts with a Combinator enum OR a symbolic prefix like '&', '||', '~') ???
+     * 
      * Needed by f_branch() and any caller that needs to distinguish:
      *   - SpecialCombo single-branch definition ['&', f1, f2]  → 1 branch
      *   - List pipeline                       [f1, f2]        → 2 branches (on expand)
      *   - Named branches map                  ['a' => …, 'b' => …] → named branches
+     *
+     * @param array<mixed> $arr
     */
-    public static function isSpecialComboArra_X(array $arr): bool
+    public static function isSpecialComboArray(array $arr): bool
     {
-        return self::isSpecialComboArray($arr);
+        if ($arr === [] || !array_is_list($arr)) {
+            return false;
+        }
+
+        $first = $arr[0];
+
+        if ($first instanceof Combinator) {
+            return true;
+        }
+
+        if (is_string($first)) {
+            $lower = strtolower(trim($first));
+            return in_array($lower, [
+                'every', 'and', 'all', 'allof', '&', '&&',
+                'some', 'or', 'any', 'anyof', '|', '||',
+                'not', 'invert', '!', '~', '&', '&&',
+                'branch', 'filter_map', 'map',
+            ], true);
+        }
+
+        return false;
     }
 }

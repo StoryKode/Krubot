@@ -1820,8 +1820,8 @@ class Krubot implements Countable // ⚡️✅️⚡️
         $realChatId = $chatId ?? $this->chatId();
 
         // 1. Return explicit argument if present
-        if ($chatId !== null) {
-            return $chatId;
+        if ($realChatId !== null) {
+            return $realChatId;
         }
 
         // 2. Return internal state (chained method style: $bot->chat('ID')->sendDice())
@@ -1849,7 +1849,7 @@ class Krubot implements Countable // ⚡️✅️⚡️
     protected function resolveAndTranslateMessage(?string $message, string $default): string
     {
         // Use the route-specific message if provided, otherwise fall back to the default config key/string.
-        $messageText = $message ?? $default;
+        $messageText = $message ?: $default;
 
         // If it's not a translation key, return it as is.
         if (!str_starts_with($messageText, '::')) {

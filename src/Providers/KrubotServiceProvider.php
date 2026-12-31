@@ -36,9 +36,11 @@ use KrubiK\WebApps\UniversalIdentity;
 use KrubiK\Render\RichMan;
 use KrubiK\Render\Kernel\BladeCipher;
 use KrubiK\Render\Parsers\Parsentinel;
+use KrubiK\Facades\CyberSense; // Welcome Nora ¦/|\¦ std::breakpoint()
 use KrubiK\Arcane\PlatformConstantsRobustGen; // Ensure the PlatformConstants Trait is imported
 use KrubiK\Middlewares\SynapticSurgeProtocol; // Import the Lazarus SSP
 use KrubiK\Controllers\QuantumGatewayController; // Import the Web Renderers
+
 
 /**
  * =========================================================================
@@ -86,6 +88,8 @@ class KrubotServiceProvider extends ServiceProvider implements DeferrableProvide
         }
 
         Parsentinel::registerOnSP($this->app);
+
+        CyberSense::registerOnSP($this->app);
     }
 
     /**

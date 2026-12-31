@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
+         bootstrap="vendor/autoload.php"
+         colors="true"
+         cacheDirectory=".phpunit.cache"
+         executionOrder="depends,defects"
+         beStrictAboutOutputDuringTests="true"
+         failOnRisky="true"
+         failOnWarning="true">
+
+    <testsuites>
+        <testsuite name="Krubot">
+            <directory suffix="Test.php">tests</directory>
+
+            <!-- ── PHP 8.5-only files: هرگز روی 8.2–8.4 لود نشوند ──
+                 این دو فایل سینتکس 8.5 دارند (pipe operator |>,
+                 closure-in-attribute) و اگر روی 8.2 پارس شوند،
+                 کل تست-ران را می‌ترکانند. پس در سطح discovery حذف می‌شوند. -->
+            <exclude>tests/Zone/Attributes/EmFilterPhp85Test.php</exclude>
+            <exclude>tests/Zone/Filters/Titanium/FPMagicPipe85Test.php</exclude>
+        </testsuite>
+    </testsuites>
+
+    <!-- لایهٔ دوم دفاع: هر تستی که در آینده #[Group('php85')] گرفت هم کنار برود -->
+    <groups>
+        <exclude>
+            <group>php85</group>
+        </exclude>
+    </groups>
+
+    <php>
+        <env name="APP_ENV" value="testing"/>
+        <env name="CACHE_STORE" value="array"/>
+        <env name="QUEUE_CONNECTION" value="sync"/>
+        <env name="SESSION_DRIVER" value="array"/>
+        <env name="DB_CONNECTION" value="sqlite"/>
+        <env name="DB_DATABASE" value=":memory:"/>
+        <env name="BROADCAST_CONNECTION" value="log"/>
+        <env name="MAIL_MAILER" value="array"/>
+    </php>
+</phpunit>
