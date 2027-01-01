@@ -8,7 +8,7 @@ use PHPUnit\Framework\Attributes\Test;
 use KrubiK\Testability\ToolBox\Cases\TitanFilterTestCase;
 use Attribute;
 use ReflectionMethod;
-use KrubiK\Attributes\EmFilter;
+use KrubiK\Attributes\{AttrBouchef, EmFilter, NitroAttr};
 use KrubiK\Filters\Base\{
     Filter, FilterAdaptor
 };
@@ -26,19 +26,19 @@ use KrubiK\Filters\Skills\DpTree\PowerKit\InspectFilter;
  */
 final class EmFilterInspectionTest extends TitanFilterTestCase
 {
-    // ── 1. EmFilter attribute instantiation ─────────────────────────
+    // ── 1. EmFilter via AttrBouchef → NitroAttr ─────────────────────
 
     #[Test]
     public function em_filter_constructs_with_single_descriptor(): void
     {
-        $attr = new EmFilter('MyRouter');
+        $attr = AttrBouchef::chopEmFilter('MyRouter');
         self::assertSame(['MyRouter'], $attr->descriptors);
     }
 
     #[Test]
     public function em_filter_constructs_with_multiple_descriptors(): void
     {
-        $attr = new EmFilter('RouterA', 'RouterB', '.dotMethod');
+        $attr = AttrBouchef::chopEmFilter('RouterA', 'RouterB', '.dotMethod');
         self::assertSame(['RouterA', 'RouterB', '.dotMethod'], $attr->descriptors);
     }
 
@@ -46,7 +46,7 @@ final class EmFilterInspectionTest extends TitanFilterTestCase
     public function em_filter_constructs_with_closure_descriptor(): void
     {
         $closure = static fn(): FilterAdaptor => Filter::defaultTrue();
-        $attr    = new EmFilter($closure);
+        $attr    = AttrBouchef::chopEmFilter($closure);
         self::assertCount(1, $attr->descriptors);
         self::assertSame($closure, $attr->descriptors[0]);
     }
@@ -54,23 +54,32 @@ final class EmFilterInspectionTest extends TitanFilterTestCase
     #[Test]
     public function em_filter_constructs_with_no_descriptors(): void
     {
-        $attr = new EmFilter();
+        $attr = AttrBouchef::chopEmFilter();
         self::assertSame([], $attr->descriptors);
     }
 
     #[Test]
     public function em_filter_descriptors_are_indexed_array(): void
     {
-        $attr = new EmFilter('a', 'b', 'c');
+        $attr = AttrBouchef::chopEmFilter('a', 'b', 'c');
         self::assertSame([0, 1, 2], array_keys($attr->descriptors));
     }
 
-    // ── 2. EmFilter PHP Attribute metadata ───────────────────────────
+    #[Test]
+    public function em_filter_chop_returns_nitro_attr_with_correct_type(): void
+    {
+        $attr = AttrBouchef::chopEmFilter('MyRouter');
+        self::assertInstanceOf(NitroAttr::class, $attr);
+        self::assertSame(EmFilter::class, $attr->type);
+    }
+
+    // ── 2. EmFilter PHP Attribute metadata (unchanged — inspects the
+    //       `#[Attribute]` builtin on the class, not EmFilter instances) ──
 
     #[Test]
     public function em_filter_has_attribute_attribute(): void
     {
-        $ref  = new \ReflectionClass(EmFilter::class);
+        $ref   = new \ReflectionClass(EmFilter::class);
         $attrs = $ref->getAttributes(Attribute::class);
         self::assertCount(1, $attrs);
     }
@@ -80,7 +89,7 @@ final class EmFilterInspectionTest extends TitanFilterTestCase
     {
         $ref   = new \ReflectionClass(EmFilter::class);
         $attrs = $ref->getAttributes(Attribute::class);
-        $flags = $attrs[0]->newInstance()->flags;
+        $flags = $attrs[0]->newInstance()->flags;  // Attribute (builtin), not EmFilter
         self::assertTrue((bool)($flags & Attribute::TARGET_METHOD));
         self::assertTrue((bool)($flags & Attribute::TARGET_CLASS));
     }
@@ -94,22 +103,23 @@ final class EmFilterInspectionTest extends TitanFilterTestCase
         self::assertTrue((bool)($flags & Attribute::IS_REPEATABLE));
     }
 
-    // ── 3. EmFilter on a real class method via Reflection ─────────────
+    // ── 3. EmFilter on a real class method via Reflection → NitroAttr ─
 
     #[Test]
     public function em_filter_read_from_method_via_reflection(): void
     {
-        $ref  = new ReflectionMethod(NexusForEmFilterTest19::class, 'handleMessage');
+        $ref   = new ReflectionMethod(NexusForEmFilterTest19::class, 'handleMessage');
         $attrs = $ref->getAttributes(EmFilter::class);
         self::assertCount(1, $attrs);
-        $em = $attrs[0]->newInstance();
+        $em = AttrBouchef::serve($attrs[0]);
+        self::assertInstanceOf(NitroAttr::class, $em);
         self::assertSame(['IsMessageType19'], $em->descriptors);
     }
 
     #[Test]
     public function em_filter_multiple_attributes_on_same_method(): void
     {
-        $ref  = new ReflectionMethod(NexusForEmFilterTest19::class, 'handleAdmin');
+        $ref   = new ReflectionMethod(NexusForEmFilterTest19::class, 'handleAdmin');
         $attrs = $ref->getAttributes(EmFilter::class);
         self::assertCount(2, $attrs);
     }
@@ -117,11 +127,24 @@ final class EmFilterInspectionTest extends TitanFilterTestCase
     #[Test]
     public function em_filter_dot_prefix_descriptor(): void
     {
-        $ref  = new ReflectionMethod(NexusForEmFilterTest19::class, 'handleWithDot');
+        $ref   = new ReflectionMethod(NexusForEmFilterTest19::class, 'handleWithDot');
         $attrs = $ref->getAttributes(EmFilter::class);
         self::assertCount(1, $attrs);
-        $em = $attrs[0]->newInstance();
+        $em = AttrBouchef::serve($attrs[0]);
         self::assertStringStartsWith('.', $em->descriptors[0]);
+    }
+
+    #[Test]
+    public function em_filter_serve_and_chop_produce_equivalent_nitro_attrs(): void
+    {
+        $ref   = new ReflectionMethod(NexusForEmFilterTest19::class, 'handleMessage');
+        $attrs = $ref->getAttributes(EmFilter::class);
+
+        $fromServe = AttrBouchef::serve($attrs[0]);
+        $fromChop  = AttrBouchef::chopEmFilter('IsMessageType19');
+
+        self::assertSame($fromServe->descriptors, $fromChop->descriptors);
+        self::assertSame($fromServe->type, $fromChop->type);
     }
 
     // ── 4. InspectFilter — side-effect execution ─────────────────────

@@ -9,6 +9,7 @@ use Illuminate\Foundation\Application;
 use PHPUnit\Framework\Attributes\Test;
 use KrubiK\Testability\ToolBox\Cases\TestCase;
 
+use KrubiK\Attributes\AttrBouchef; // Modern PHP'z Attribute Boucher&Chef
 use Krubot\Tests\Materials\Nexus\BasicRoutesNexus;
 use Krubot\Tests\Materials\Conversation\SurveyConversation;
 
@@ -48,10 +49,10 @@ final class BasicRoutesNexusTest extends TestCase
     #[Test]
     public function when_guard_is_wired_with_expected_value(): void
     {
-        $w = (new \ReflectionMethod(
+        $w = AttrBouchef::chopWhen((new \ReflectionMethod(
             \Krubot\Tests\Materials\Nexus\BasicRoutesNexus::class,
             'whenAskName'
-        ))->getAttributes(\KrubiK\Attributes\When::class)[0]->newInstance();
+        ))->getAttributes(\KrubiK\Attributes\When::class)[0]);
 
         $this->assertSame('step', $w->stateKey, 'When must target the "step" state key.');
         $this->assertTrue($w->hasExpectedValue, 'When must carry an expected value.');

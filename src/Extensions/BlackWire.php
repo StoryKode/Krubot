@@ -21,6 +21,7 @@ use Composer\InstalledVersions as Composer;
 use Throwable;
 
 use KrubiK\Filters\Core\TitanFilter;
+use KrubiK\Attributes\AttrBouchef;
 
 /**
  * ⚡️ [ BlackWire: 🕸⚡️🕷 The Neural Ignition Core ] ⚡️
@@ -56,6 +57,8 @@ final class BlackWire extends ServiceProvider
     {
         // error_log('BlackWire Started');
         // \Illuminate\Support\Facades\Log::info('🚀 [BlackWire] REGISTER method is running!');
+
+        AttrBouchef::registerAttrBox(); // register RoutingAttributes SplAutoloader
 
         $this->aliasJackPoint();          // makes JackPoint Accessible in Nexuses/Synapses/Syringes via `use JackPoint;`
         $this->bindTheObserver();         // Binds the Eternal Witness 👁️ [KarAgah → JackPoint]

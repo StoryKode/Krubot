@@ -37,7 +37,10 @@ namespace KrubiK\Conversations;
 
 use KrubiK\Krubot;
 use KrubiK\Keyboard\Keyboard;
-use KrubiK\Conversations\Attributes\Rule as AttributeRule;
+use KrubiK\Attributes\{
+    AttrBouchef,   // Modern PHP'z Attribute Boucher&Chef
+    Rule           // RuleAttribute for Form-Steps inside Conversations
+};
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use KrubiK\Helpers\AmethystMatrix as Log;
@@ -490,20 +493,20 @@ abstract class Conversation implements \ArrayAccess, \Countable, \IteratorAggreg
         try {
             $refMethod = new ReflectionMethod($this, $this->step);
 
-            // 1. Method Attributes (Files A/B/C)
-            $methodAttributes = $refMethod->getAttributes(AttributeRule::class);
+            // 1. Method Attributes — direct chopRule dispatch
+            $methodAttributes = $refMethod->getAttributes(Rule::class);
             foreach ($methodAttributes as $attr) {
-                $inst = $attr->newInstance();
+                $inst = AttrBouchef::chopRule($attr);
                 // Support both 'rules' property (File C) and toArray (File A/B)
                 $extracted = isset($inst->rules) ? $this->normalizeRules($inst->rules) : ($inst->toArray() ?? []);
                 $rules = array_merge($rules, $extracted);
             }
 
-            // 2. Class Attributes (File B Specific - Powerful inheritance)
+            // 2. Class Attributes - direct chopRule & Powerful inheritance
             $refClass = $refMethod->getDeclaringClass();
-            $classAttributes = $refClass->getAttributes(AttributeRule::class);
+            $classAttributes = $refClass->getAttributes(Rule::class);
             foreach ($classAttributes as $attr) {
-                $inst = $attr->newInstance();
+                $inst = AttrBouchef::chopRule($attr);
                 $extracted = isset($inst->rules) ? $this->normalizeRules($inst->rules) : ($inst->toArray() ?? []);
                 $rules = array_merge($rules, $extracted);
             }

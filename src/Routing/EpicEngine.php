@@ -72,13 +72,12 @@ use Throwable;
 
 use KrubiK\Invocation\Result;
 
-use KrubiK\WebApps\Attributes\{
-    WebApp,
-    WebPage,
-    WebAction
-};
 use KrubiK\Enums\Signal;
 use KrubiK\Attributes\{
+
+    AttrBouchef,    // Engage Modern PHP'z Attribute Boucher&Chef
+    NitroAttr,
+
     Name,
     Action,
     Middleware,
@@ -97,7 +96,11 @@ use KrubiK\Attributes\{
     ForceJoin,
     AdminIds,
     Access,
-    Block
+    Block,
+
+    WebApp,
+    WebPage,
+    WebAction,
 };
 
 
@@ -576,7 +579,7 @@ trait EpicEngine
             // 1. Primary Strategy: PHP 8 Attributes
             $attributes = $method->getAttributes(Action::class);
             if (!empty($attributes)) {
-                if ($attributes[0]->newInstance()->name === $actionName) {
+                if (AttrBouchef::chop(Action::class, $attributes[0])->name === $actionName) {
                     self::$actionMethodCache[$cacheKey] = $method;
                     return $method;
                 }
@@ -1191,7 +1194,7 @@ trait EpicEngine
             $nexusMiddlewares = [];
             foreach ($manifest['class_attributes'][Middleware::class] ?? [] as $cmWAttr) {
                 // Merge supports multiple attributes: #[Middleware('A')] #[Middleware('B')]
-                $nexusMiddlewares = array_merge($nexusMiddlewares, $cmWAttr->newInstance()->middlewares);
+                $nexusMiddlewares = array_merge($nexusMiddlewares, AttrBouchef::chopMiddleware($cmWAttr)->middlewares);
             }
 
             // ================================================================
@@ -1199,8 +1202,8 @@ trait EpicEngine
             // RuleSets are declarations only; they never attach directly to a Route.
             // ================================================================
             foreach ($manifest['class_attributes'][RuleSet::class] ?? [] as $ruleSetAttr) {
-                /** @var RuleSet $instance */
-                $instance = $ruleSetAttr->newInstance();
+                /** @var NitroAttr<RuleSet> $instance */
+                $instance = AttrBouchef::chopRuleSet($ruleSetAttr);
 
                 $this->ruleSets[$instance->name] = array_merge(
                     $this->ruleSets[$instance->name] ?? [],
@@ -1210,13 +1213,13 @@ trait EpicEngine
 
             // ✨ NEW: Extract WebApp base name
             $webAppPrefix = isset($manifest['class_attributes'][WebApp::class][0]) ?
-                $manifest['class_attributes'][WebApp::class][0]->newInstance()->name
+                AttrBouchef::chopWebApp($manifest['class_attributes'][WebApp::class][0])->name
             :
                 null;
 
             // ✨ NEW LOGIC: Extract the class-level Name prefix for relative route naming.
             $nexusNamePrefix = isset($manifest['class_attributes'][Name::class][0]) ?
-                $manifest['class_attributes'][Name::class][0]->newInstance()->name
+                AttrBouchef::chopName($manifest['class_attributes'][Name::class][0])->name
             :
                 null;
 
@@ -1224,8 +1227,8 @@ trait EpicEngine
             // The Architect reads the class-level decrees from the RestrictTo ambassador.
             $nexusPlatformRestrictions = [];
             if (isset($manifest['class_attributes'][RestrictTo::class][0])) {
-                /** @var \KrubiK\Attributes\RestrictTo $instance */
-                $instance = $manifest['class_attributes'][RestrictTo::class][0]->newInstance();
+                /** @var NitroAttr<RestrictTo> $instance */
+                $instance = AttrBouchef::chopRestrictTo($manifest['class_attributes'][RestrictTo::class][0]);
                 // The attribute itself resolves aliases and legions from the config file.
                 $nexusPlatformRestrictions = array_merge($nexusPlatformRestrictions, $instance->getResolvedPlatforms());
             }
@@ -1238,8 +1241,8 @@ trait EpicEngine
 
             $nexusValidationRules = [];
             foreach ($manifest['class_attributes'][Validate::class] ?? [] as $attr) {
-                /** @var Validate $instance */
-                $instance = $attr->newInstance();
+                /** @var NitroAttr<Validate> $instance */
+                $instance = AttrBouchef::chopValidate($attr);
 
                 foreach ($instance->toArray() as $parameter => $rules) {
                     $nexusValidationRules[$parameter] = array_merge(
@@ -1254,8 +1257,9 @@ trait EpicEngine
             $nexusAccessRoles = [];
             $nexusAccessUserIds = [];
             foreach ($manifest['class_attributes'][Access::class] ?? [] as $accessAttr) {
-                /** @var \KrubiK\Attributes\Access $instance */
-                $instance = $accessAttr->newInstance();
+                /** @var NitroAttr<Access> $instance */
+                $instance = AttrBouchef::chopAccess($accessAttr);
+
                 // We merge all roles into a flat array
                 $nexusAccessRoles = array_merge($nexusAccessRoles, $instance->roles);
                 $nexusAccessUserIds = array_merge($nexusAccessUserIds, $instance->userIds);
@@ -1272,8 +1276,8 @@ trait EpicEngine
             $nexusBlockRoles   = [];
             $nexusBlockUserIds = [];
             foreach ($manifest['class_attributes'][Block::class] ?? [] as $blockAttr) {
-                /** @var \KrubiK\Attributes\Block $instance */
-                $instance = $blockAttr->newInstance();
+                /** @var NitroAttr<Block> $instance */
+                $instance = AttrBouchef::chopBlock($blockAttr);
                 // We merge all forbidden roles into a flat array
                 $nexusBlockRoles = array_merge($nexusBlockRoles, $instance->roles);
                 $nexusBlockUserIds = array_merge($nexusBlockUserIds, $instance->userIds);
@@ -1291,8 +1295,8 @@ trait EpicEngine
             $nexusForceJoinFailMessage = null; // <- Variable to hold CLASS-level message
             foreach (($manifest['class_attributes'][ForceJoin::class] ?? []) as $forceJoinAttr) {
 
-                /** @var \KrubiK\Attributes\ForceJoin $instance */
-                $instance = $forceJoinAttr->newInstance();
+                /** @var NitroAttr<ForceJoin> $instance */
+                $instance = AttrBouchef::chopForceJoin($forceJoinAttr);
 
                 // ForceJoin attribute is designed to be IS_REPEATABLE. We merge channels from all instances.
                 // The attribute's constructor has already unified and cleaned its own data.
@@ -1315,7 +1319,7 @@ trait EpicEngine
             // ─── AdminIds (Class Level) ───────────────────────────────────────
             $nexusAdminIds = [];
             foreach ($manifest['class_attributes'][AdminIds::class] ?? [] as $adminAttr) {
-                $nexusAdminIds = array_merge($nexusAdminIds, $adminAttr->newInstance()->ids);
+                $nexusAdminIds = array_merge($nexusAdminIds, AttrBouchef::chopAdminIds($adminAttr)->ids);
             }
             if (!empty($nexusAdminIds)) {
                 $nexusAdminIds = array_values(array_unique($nexusAdminIds));
@@ -1345,7 +1349,7 @@ trait EpicEngine
                 }
 
                 if ($webAppHandler) {
-                    $webAppAttrInstance = $manifest['class_attributes'][WebApp::class][0]->newInstance();
+                    $webAppAttrInstance = AttrBouchef::chopWebApp($manifest['class_attributes'][WebApp::class][0]);
                     $finalPath = $this->resolveRelativePathName($webAppAttrInstance->path ?? $webAppAttrInstance->name, null); // WebApp is top-level
                     
                     $route = $this->onWebApp(
@@ -1368,7 +1372,7 @@ trait EpicEngine
 
                     // Vector I
                     foreach ($methodAttrs[Access::class] ?? [] as $accessAttr) {
-                        $instance = $accessAttr->newInstance();
+                        $instance = AttrBouchef::chopAccess($accessAttr);
             
                         $webAppAccessRoles   = array_merge($webAppAccessRoles,   $instance->roles);
                         $webAppAccessUserIds = array_merge($webAppAccessUserIds, $instance->userIds);
@@ -1394,7 +1398,7 @@ trait EpicEngine
 
                     // Vector I
                     foreach ($methodAttrs[Block::class] ?? [] as $blockAttr) {
-                        $instance = $blockAttr->newInstance();
+                        $instance = AttrBouchef::chopBlock($blockAttr);
             
                         $webAppBlockRoles   = array_merge($webAppBlockRoles,   $instance->roles);
                         $webAppBlockUserIds = array_merge($webAppBlockUserIds, $instance->userIds);
@@ -1432,7 +1436,7 @@ trait EpicEngine
                         ($manifest['methods'][$webAppHandlerMethodName][Validate::class] ?? [])
                         as $validateAttr
                     ) {
-                        $instance = $validateAttr->newInstance();
+                        $instance = AttrBouchef::chopValidate($validateAttr);
 
                         foreach ($instance->toArray() as $parameter => $rules) {
                             $webAppValidationRules[$parameter] = array_merge(
@@ -1482,7 +1486,7 @@ trait EpicEngine
                 $methodMiddlewares = [];
                 foreach ($attributesMap[Middleware::class] ?? [] as $mWAttr) {
                     // Merge supports multiple attributes: #[Middleware('A')] #[Middleware('B')]
-                    $methodMiddlewares = array_merge($methodMiddlewares, $mWAttr->newInstance()->middlewares);
+                    $methodMiddlewares = array_merge($methodMiddlewares, AttrBouchef::chopMiddleware($mWAttr)->middlewares);
                 }
 
                 // -------------------------------------------------------------
@@ -1496,14 +1500,14 @@ trait EpicEngine
                 /*
                 $methodPlatformRestrictions = [];
                 foreach ($attributesMap[RestrictTo::class] ?? [] as $attr) {
-                    $methodPlatformRestrictions = array_merge($methodPlatformRestrictions, $attr->newInstance()->getPlatforms());
+                    $methodPlatformRestrictions = array_merge($methodPlatformRestrictions, AttrBouchef::chopRestrictTo($attr)->getPlatforms());
                 }
                 */                
                 // ✨ THE AMBASSADOR'S REPORT (METHOD-LEVEL) ✨
                 $methodPlatformRestrictions = [];
                 if (isset($attributesMap[RestrictTo::class][0])) {
-                    /** @var \KrubiK\Attributes\RestrictTo $instance */
-                    $instance = $attributesMap[RestrictTo::class][0]->newInstance();
+                    /** @var NitroAttr<RestrictTo> $instance */
+                    $instance = AttrBouchef::chopRestrictTo($attributesMap[RestrictTo::class][0]);
                     $methodPlatformRestrictions = array_merge($methodPlatformRestrictions, $instance->getResolvedPlatforms());
                 }
                 $methodPlatformRestrictions = array_values(array_unique($methodPlatformRestrictions));
@@ -1522,7 +1526,7 @@ trait EpicEngine
                 // ─── AdminIds (Method Level) + OR-Merge with Class ────────────────
                 $methodAdminIds = [];
                 foreach ($attributesMap[AdminIds::class] ?? [] as $adminAttr) {
-                    $methodAdminIds = array_merge($methodAdminIds, $adminAttr->newInstance()->ids);
+                    $methodAdminIds = array_merge($methodAdminIds, AttrBouchef::chopAdminIds($adminAttr)->ids);
                 }
 
                 $finalAdminIds = array_values(array_unique(
@@ -1534,7 +1538,7 @@ trait EpicEngine
                 $methodAccessRoles = [];
                 $methodAccessUserIds = [];
                 foreach ($attributesMap[Access::class] ?? [] as $accessAttr) {
-                    $instance = $accessAttr->newInstance();
+                    $instance = AttrBouchef::chopAccess($accessAttr);
                     $methodAccessRoles = array_merge($methodAccessRoles, $instance->roles);
                     $methodAccessUserIds = array_merge($methodAccessUserIds, $instance->userIds);
                 }               
@@ -1556,7 +1560,7 @@ trait EpicEngine
                 $methodBlockRoles = [];
                 $methodBlockUserIds = [];
                 foreach ($attributesMap[Block::class] ?? [] as $blockAttr) {
-                    $instance = $blockAttr->newInstance();
+                    $instance = AttrBouchef::chopBlock($blockAttr);
                     $methodBlockRoles = array_merge($methodBlockRoles, $instance->roles);
                     $methodBlockUserIds = array_merge($methodBlockUserIds, $instance->userIds);
                 }
@@ -1585,8 +1589,8 @@ trait EpicEngine
                 // ==========================================================
                 $whenGuardInstances = [];
                 foreach ($attributesMap[When::class] ?? [] as $whenAttrReflection) {
-                    // newInstance() is fast because our When constructor is optimized.
-                    $whenGuardInstances[] = $whenAttrReflection->newInstance();
+                    // No `newInstance()` intervention — chopped straight from the monolith.
+                    $whenGuardInstances[] = AttrBouchef::chopWhen($whenAttrReflection);
                 }
 
                 // ================================================================
@@ -1594,8 +1598,8 @@ trait EpicEngine
                 // Note! Location is irrelevant and not important. the named rule-set enters the KrubotNexus Registry.
                 // ================================================================
                 foreach ($attributesMap[RuleSet::class] ?? [] as $ruleSetAttr) {
-                    /** @var RuleSet $instance */
-                    $instance = $ruleSetAttr->newInstance();
+                    /** @var NitroAttr<RuleSet> $instance */
+                    $instance = AttrBouchef::chopRuleSet($ruleSetAttr);
 
                     $this->ruleSets[$instance->name] = array_merge(
                         $this->ruleSets[$instance->name] ?? [],
@@ -1605,8 +1609,8 @@ trait EpicEngine
 
                 $methodValidationRules = [];
                 foreach ($attributesMap[Validate::class] ?? [] as $attr) {
-                    /** @var Validate $instance */
-                    $instance = $attr->newInstance();
+                    /** @var NitroAttr<Validate> $instance */
+                    $instance = AttrBouchef::chopValidate($attr);
 
                     foreach ($instance->toArray() as $parameter => $rules) {
                         $methodValidationRules[$parameter] = array_merge(
@@ -1631,8 +1635,8 @@ trait EpicEngine
                 $methodForceJoinFailMessage = null; // <- Variable to hold METHOD-level message
                 foreach ($attributesMap[ForceJoin::class] ?? [] as $forceJoinAttr) {
 
-                    // Convert the ReflectionAttribute to an instance of the ForceJoin class
-                    $instance = $forceJoinAttr->newInstance();
+                    // Convert the ReflectionAttribute to an instance of the NitroAttr<ForceJoin> class
+                    $instance = AttrBouchef::chopForceJoin($forceJoinAttr);
 
                     $methodForceJoinChannels = array_merge(
                         $methodForceJoinChannels,
@@ -1686,11 +1690,11 @@ trait EpicEngine
                 // -------------------------------------------------------------
                 // PHASE D: Route Identification & Configuration
                 // -------------------------------------------------------------
-                /// $routeName = isset($attributesMap[Name::class][0]) ? $attributesMap[Name::class][0]->newInstance()->name : null;
+                /// $routeName = isset($attributesMap[Name::class][0]) ? AttrBouchef::chopName($attributesMap[Name::class][0])->name : null;
 
                 // ✨ NEW LOGIC: Resolve the final route name using the new relative logic.
                 $rawRouteName = isset($attributesMap[Name::class][0]) 
-                    ? $attributesMap[Name::class][0]->newInstance()->name 
+                    ? AttrBouchef::chopName($attributesMap[Name::class][0])->name 
                     : null;                
                 // If a name attribute exists, resolve it. Otherwise dont waste your power, it's null head.
                 $routeName = $rawRouteName ? $this->resolveRelativePathName($rawRouteName, $nexusNamePrefix) : null;
@@ -1737,21 +1741,21 @@ trait EpicEngine
                 if (!empty($attributesMap[OnCommand::class])) {
                     $hasExplicitRouteAttribute = true;
                     foreach ($attributesMap[OnCommand::class] as $attr) {
-                        $this->configureRoute($this->onCommand($attr->newInstance()->command, $handlerCallback), $routeConfig);
+                        $this->configureRoute($this->onCommand(AttrBouchef::chopOnCommand($attr)->command, $handlerCallback), $routeConfig);
                     }
                 }
 
                 if (!empty($attributesMap[OnText::class])) {
                     $hasExplicitRouteAttribute = true;
                     foreach ($attributesMap[OnText::class] as $attr) {
-                        $this->configureRoute($this->onText($attr->newInstance()->pattern, $handlerCallback), $routeConfig);
+                        $this->configureRoute($this->onText(AttrBouchef::chopOnText($attr)->pattern, $handlerCallback), $routeConfig);
                     }
                 }
 
                 if (!empty($attributesMap[OnRegEx::class])) {
                     $hasExplicitRouteAttribute = true;
                     foreach ($attributesMap[OnRegEx::class] as $attr) {
-                        $pattern = $attr->newInstance()->pattern;
+                        $pattern = AttrBouchef::chopOnRegEx($attr)->pattern;
                         if (!preg_match('/^\/.*\/[a-zA-Z]*$/', $pattern)) {
                             $pattern = '/' . $pattern . '/';
                         }
@@ -1764,8 +1768,8 @@ trait EpicEngine
                     $hasExplicitRouteAttribute = true;
                     foreach ($attributesMap[Receive::class] as $attribute) {
 
-                        // Convert the ReflectionAttribute to an instance of the Receive class
-                        $instance = $attribute->newInstance();
+                        // Convert the ReflectionAttribute to an instance of the NitroAttr<Receive> class
+                        $instance = AttrBouchef::chopReceive($attribute);
 
                         // Extract the types (it can be string or array in the Attribute)
                         $targetTypes = $instance->frequency; 
@@ -1786,8 +1790,8 @@ trait EpicEngine
                 if (!empty($attributesMap[OnInlineQuery::class])) {
                     $hasExplicitRouteAttribute = true;
                     foreach ($attributesMap[OnInlineQuery::class] as $attr) {
-                        /** @var \KrubiK\Attributes\OnInlineQuery $instance */
-                        $instance = $attr->newInstance();
+                        /** @var NitroAttr<OnInlineQuery> $instance */
+                        $instance = AttrBouchef::chopOnInlineQuery($attr);
                         // We call our new, intelligent public method.
                         // This keeps the logic centralized and the scanner clean.
                         $this->configureRoute($this->onInlineQuery($instance->pattern, $handlerCallback), $routeConfig);
@@ -1806,8 +1810,8 @@ trait EpicEngine
 
                 // ✨ NEW: Handle #[FallbackOn] Attribute (Type-Specific)
                 foreach ($attributesMap[FallbackOn::class] ?? [] as $attr) {
-                    /** @var \KrubiK\Attributes\FallbackOn $instance */
-                    $instance = $attr->newInstance();
+                    /** @var NitroAttr<FallbackOn> $instance */
+                    $instance = AttrBouchef::chopFallbackOn($attr);
 
                     /// Update ✨ Register with priority instead of blind overwriting
                     /// foreach($instance->types as $type) $this->typeFallbackHandlers[$type] = $handlerCallback;
@@ -1825,7 +1829,7 @@ trait EpicEngine
                     $hasExplicitRouteAttribute = true; // @Todo: Really... ???
                     foreach ($attributesMap[Action::class] as $attr) {
                         // ⚡ [FIXED]: Action uses 'name' not 'command'.
-                        $this->configureRoute($this->onAction($attr->newInstance()->name, $handlerCallback), $routeConfig); 
+                        $this->configureRoute($this->onAction(AttrBouchef::chopAction($attr)->name, $handlerCallback), $routeConfig); 
                     }
                 }
 
@@ -1834,8 +1838,8 @@ trait EpicEngine
                     $hasExplicitRouteAttribute = true;
                     foreach ($attributesMap[WebApp::class] as $attr) {
 
-                        /** @var \App\Attributes\WebPage $instance */
-                        $instance = $attr->newInstance();
+                        /** @var NitroAttr<WebApp> $instance */
+                        $instance = AttrBouchef::chopWebApp($attr);
                         $path = $instance->path;
                         $methods = $instance->methods;
 
@@ -1856,8 +1860,8 @@ trait EpicEngine
                     $hasExplicitRouteAttribute = true;
                     foreach ($attributesMap[WebPage::class] as $attr) {
 
-                        /** @var \App\Attributes\WebPage $instance */
-                        $instance = $attr->newInstance();
+                        /** @var NitroAttr<WebPage> $instance */
+                        $instance = AttrBouchef::chopWebPage($attr);
                         $finalPath = $this->resolveRelativePathName($instance->path ?? $instance->name, $webAppPrefix); // Smart Path Resolution: Prepend prefix if path is relative (starts with '.')
                         
                         $route = $this->onWebPage($finalPath, $handlerCallback, ['methods' => $instance->methods]);
@@ -1881,8 +1885,9 @@ trait EpicEngine
                 if (!empty($attributesMap[WebAction::class])) {
                     $hasExplicitRouteAttribute = true;
                     foreach ($attributesMap[WebAction::class] as $attr) {
-                        /** @var \KrubiK\Attributes\WebAction $instance */
-                        $instance = $attr->newInstance();
+
+                        /** @var NitroAttr<WebAction> $instance */
+                        $instance = AttrBouchef::chopWebAction($attr);
                         $finalPath = $this->resolveRelativePathName($instance->getName(), $webAppPrefix); // Smart Path Resolution: Prepend prefix if path is relative (starts with '.')
                         
                         $route = $this->onWebAction($finalPath, $handlerCallback, $instance->getMethods(), ['description' => $instance->getDescription()]);

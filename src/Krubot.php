@@ -79,7 +79,7 @@ use KrubiK\Facades\Opcache;   // ✨ OpCaching came into the game ✨
 use KrubiK\Enums\Platform;
 use KrubiK\Enums\Signal;
 use KrubiK\Enums\Combinator;
-use KrubiK\Attributes\RuleSet; // others delegated to EpicEngine
+use KrubiK\Attributes\AttrBouchef; // Modern PHP'z Attribute Boucher&Chef
 
 use KrubiK\Routing\EpicEngine as XRouteR;
 use KrubiK\Invocation\ApexActionAlchemistEngine as AAA_Engine;
@@ -261,7 +261,7 @@ class Krubot implements Countable // ⚡️✅️⚡️
      *
      * @var array<string, string>
      *
-     */
+    */
     // protected array $driverAliases = []; // 🧹 Clean Slate: No hardcoded values.
 
     /**
@@ -297,7 +297,7 @@ class Krubot implements Countable // ⚡️✅️⚡️
 
     /**
      * @var array<string, array{class_attributes: array, methods: array}>
-     */
+    */
     protected static array $reflectionManifestCache = [];
 
     /**
@@ -307,7 +307,7 @@ class Krubot implements Countable // ⚡️✅️⚡️
      * 
      * @param class-string $className
      * @return array
-     */
+    */
     protected function getAttributeManifest(string $className): array
     {
         // ⚡ Cache Hit: O(1) Return. Never reflect the same class twice!
@@ -325,7 +325,12 @@ class Krubot implements Countable // ⚡️✅️⚡️
 
             // 1. Cache Class-Level Attributes
             foreach ($reflection->getAttributes() as $attr) {
-                $manifest['class_attributes'][$attr->getName()][] = $attr->newInstance();
+                $fqcn = $attr->getName();
+                $manifest['class_attributes'][$fqcn][] =
+                    str_starts_with($fqcn, 'KrubiK\\Attributes\\') ?
+                        AttrBouchef::chop($fqcn, $attr) /// AttrBouchef::autoChop($attr)
+                    :
+                        $attr->newInstance();
             }
 
             // 2. Cache Method-Level Attributes (Public only)
@@ -335,8 +340,13 @@ class Krubot implements Countable // ⚡️✅️⚡️
 
                 $methodName = $method->getName();
                 foreach ($methodAttrs as $attr) {
+                    $fqcn = $attr->getName();
                     // Supports IS_REPEATABLE by pushing to array
-                    $manifest['methods'][$methodName][$attr->getName()][] = $attr->newInstance();
+                    $manifest['methods'][$methodName][$fqcn][] =
+                        str_starts_with($fqcn, 'KrubiK\\Attributes\\') ?
+                            AttrBouchef::chop($fqcn, $attr) /// AttrBouchef::autoChop($attr)
+                        :
+                            $attr->newInstance();
                 }
             }
 
@@ -699,7 +709,7 @@ class Krubot implements Countable // ⚡️✅️⚡️
     /**
      * Static RAM Cache for Manifest Data (O(1) Singularity Engine).
      * @var array<string, array>
-     */
+    */
     protected static array $nexusManifestCache = [];
 
     /**
@@ -967,7 +977,7 @@ class Krubot implements Countable // ⚡️✅️⚡️
              * Optimized method resolution using a static cache and efficient iteration.
              *
              * The power of 'static' prevents constant array re-allocation in memory.
-            */
+           */
             static $candidateNames = ['synapses', 'hooks', 'hookz'];
             $method = null;
             $methodName = null;
@@ -1050,7 +1060,7 @@ class Krubot implements Countable // ⚡️✅️⚡️
                  * If isStatic is true, invoke() accepts null as the context argument.
                  *
                  * Passing null to invoke() when $isStatic is true is the idiomatic way to handle static methods via reflection in PHP
-                */
+               */
                 $result = $method->invoke($isStatic ? null : $nexusInstance);
 
                 /***
@@ -1066,7 +1076,7 @@ class Krubot implements Countable // ⚡️✅️⚡️
                         'hookz' => $isStatic ? $className::hookz() : $method->invoke($nexusInstance),
                         default => $method->invoke($nexusInstance),
                     };
-                */
+               */
 
                 // If synapses() returned an array.
                 if (is_array($result) && !empty($result)) {
@@ -1208,7 +1218,7 @@ class Krubot implements Countable // ⚡️✅️⚡️
      * Define a Callback/Button Route.
      * The Ultimate Magic for independent Glass Buttons.
      * Usage: $bot->onButton('remove_item', [Controller::class, 'method']);
-     */
+    */
     public function onButton(string $payload, array|callable|null $handler = null, array $attributes = []): Route
     {
         // ⚡ We prefix button payloads with 'CBK::' internally.
@@ -1314,7 +1324,7 @@ class Krubot implements Countable // ⚡️✅️⚡️
      * @param array|callable $handler The resolved handler, pointing to [ClassName::class, 'index' or 'handle'].
      * @param array $attributes Optional attributes, including HTTP methods.
      * @return Route The created route instance.
-     */
+    */
     public function onWebApp(string $path, array|callable|null $handler = null, array|string $methods = null, array $attributes = []): Route
     {
         // Store HTTP methods in the route's attributes for the web gateway to use.
@@ -1336,7 +1346,7 @@ class Krubot implements Countable // ⚡️✅️⚡️
      * @param array|callable $handler The handler to be executed.
      * @param array $attributes Optional attributes for the route.
      * @return Route The created route instance.
-     */
+    */
     public function onWebAction(string $path, array|callable|null $handler = null, array|string $methods = null, array $attributes = []): Route
     {
         // Store HTTP methods in the route's attributes for the web gateway to use.
@@ -1354,7 +1364,7 @@ class Krubot implements Countable // ⚡️✅️⚡️
      * @param array|callable $handler The handler to be executed.
      * @param array $attributes Optional attributes for the route.
      * @return Route The created route instance.
-     */
+    */
     public function onWebPage(string $path, array|callable|null $handler = null, array $attributes = []): Route
     {
         // We use an internal prefix to avoid collisions with other route types.
@@ -1880,7 +1890,7 @@ class Krubot implements Countable // ⚡️✅️⚡️
      *
      * @param array<string|int> $channels The raw list of channel identifiers from the Route.
      * @return array<\KrubiK\Keyboard\PowerButton> An array of fully-formed PowerButton objects.
-     */
+    */
     protected function createPlatformAwareJoinButtons(array $channels): array
     {
         // First, ask the Oracle for our current reality.
@@ -2301,7 +2311,7 @@ class Krubot implements Countable // ⚡️✅️⚡️
                 : [$rules['*']];
 
             // Resolve RuleSets used by the wildcard.
-            $wildcardRules = RuleSet::expand(
+            $wildcardRules = AttrBouchef::expandRuleSet(
                 $wildcardRules,
                 $this->ruleSets
             );
@@ -2337,7 +2347,7 @@ class Krubot implements Countable // ⚡️✅️⚡️
                 ? $parameterRules
                 : [$parameterRules];
 
-            $rules[$parameter] = RuleSet::expand(
+            $rules[$parameter] = AttrBouchef::expandRuleSet(
                 $parameterRules,
                 $this->ruleSets
             );
@@ -2641,7 +2651,7 @@ class Krubot implements Countable // ⚡️✅️⚡️
      * @return void
      *
      * @throws \ReflectionException
-     */
+    */
     public static function evolve($evolutionaryMatrix, bool $replace = true): void
     {
         JackPoint::fire('krubot.evolve.before', $evolutionaryMatrix, $replace);
