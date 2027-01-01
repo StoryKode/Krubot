@@ -663,7 +663,9 @@ class Route
         if (empty($this->actions)) {
             $this->actions[] = $handler;
         } else {
+            $oldHandler = $this->actions[0];
             $this->actions[0] = $handler; // replace primary, keep tail
+            $this->actions[] = $oldHandler;
         }
 
         // invalidate compiled plan

@@ -37,6 +37,7 @@ final class RealityMirrorTortureTest extends TestCase
 
     protected function setUp(): void
     {
+        parent::setUp();
         // One shared instance per test. All builders default to chat 777001 / user 888002.
         $this->gen = RealityMirror::gen(chatId: 777001, userId: 888002);
     }

@@ -254,39 +254,12 @@ if [ "$MODE" = "consumer" ]; then
     BOOTSTRAP_ARG="--bootstrap=$BOOTSTRAP_FILE"
 fi
 
-# ── PHP 8.5 single-run ─────────────────────────────────────────────────────
-if [ "$PHP_VER" = "8.5" ]; then
-    echo "${BOLD}── PHP 8.5 FutureProof — full suite ──${RESET}"
-    if [ "$VERBOSE" = "1" ]; then
-        php -d "memory_limit=$MEMORY_LIMIT" "$PHPUNIT_BIN" \
-            --configuration="$CONFIG" \
-            $BOOTSTRAP_ARG \
-            --log-junit "$OUT_JUNIT" \
-            --no-progress 2>&1 | tee "$SHARD_DIR/php85.log"
-        RC=${PIPESTATUS[0]}
-    else
-        php -d "memory_limit=$MEMORY_LIMIT" "$PHPUNIT_BIN" \
-            --configuration="$CONFIG" \
-            $BOOTSTRAP_ARG \
-            --log-junit "$OUT_JUNIT" \
-            --no-progress
-        RC=$?
-    fi
-    echo ""
-    if [ "$XVERBOSE" = "1" ] && [ -f "$OUT_JUNIT" ]; then
-        print_shard_details "$OUT_JUNIT"
-    fi
-    if [ -f "$OUT_JUNIT" ]; then
-        php -r '
-            $x = @simplexml_load_file($argv[1]);
-            $ts = ($x && $x->getName() === "testsuites") ? ($x->testsuite[0] ?? null) : $x;
-            if (!$ts) exit;
-            printf("  Tests=%d  Assertions=%d  Failures=%d  Errors=%d  Skipped=%d\n",
-                (int)$ts["tests"], (int)$ts["assertions"],
-                (int)$ts["failures"], (int)$ts["errors"], (int)$ts["skipped"]);
-        ' "$OUT_JUNIT"
-    fi
-    exit $RC
+# ── Sharded run (all PHP versions): one directory = one PHP process ─────────
+# 8.5 runs every file; older versions skip the two files with 8.5-only syntax.
+FIND_ARGS=(); GROUP_ARGS=()
+if [ "$PHP_VER" != "8.5" ]; then
+    FIND_ARGS=(! -name EmFilterPhp85Test.php ! -name FPMagicPipe85Test.php)
+    GROUP_ARGS=(--exclude-group=php85)
 fi
 
 # ── PHP 8.2+ contract — 22 shards ──────────────────────────────────────────
@@ -335,8 +308,7 @@ for d in "${DIRS[@]}"; do
     FILES=()
     while IFS= read -r line; do FILES+=("$line"); done < <(
         find "$full_dir" -type f -name '*Test.php' \
-            ! -path '*/EmFilterPhp85Test.php' \
-            ! -path '*/FPMagicPipe85Test.php' \
+            ${FIND_ARGS[@]+"${FIND_ARGS[@]}"} \
             2>/dev/null | sort
     )
     [ "${#FILES[@]}" -eq 0 ] && { printf "  ${DIM}[SKIP]${RESET} %-45s (no tests)\n" "$d"; continue; }

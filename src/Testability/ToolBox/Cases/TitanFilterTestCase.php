@@ -56,6 +56,9 @@ abstract class TitanFilterTestCase extends TestCase
     /** @var array<string, mixed> */
     private array $brainSnapshot = [];
 
+    /** @var array<string, mixed> TitanFilter deploy bookkeeping, kept in step with FBrain */
+    private array $deploySnapshot = [];
+
     // ═══════════════════════════════════════════════════════════════════
     //  SETUP / TEARDOWN
     // ═══════════════════════════════════════════════════════════════════
@@ -74,6 +77,7 @@ abstract class TitanFilterTestCase extends TestCase
     {
         $this->restoreFBrain();
         $this->brainSnapshot = [];
+        $this->deploySnapshot = [];
 
         parent::tearDown();
     }
@@ -406,6 +410,11 @@ abstract class TitanFilterTestCase extends TestCase
         foreach ($ref->getProperties(ReflectionProperty::IS_STATIC) as $prop) {
             $this->brainSnapshot[$prop->getName()] = $prop->getValue();
         }
+
+        $titan = new ReflectionClass(TitanFilter::class);
+        foreach (['installed', 'deployedSkills'] as $name) {
+            $this->deploySnapshot[$name] = $titan->getProperty($name)->getValue();
+        }
     }
 
     private function restoreFBrain(): void
@@ -414,13 +423,17 @@ abstract class TitanFilterTestCase extends TestCase
             return;
         }
 
-        $ref = new ReflectionClass(FBrain::class);
-
+        $brainRef = new ReflectionClass(FBrain::class);
         foreach ($this->brainSnapshot as $propName => $value) {
-            if (!$ref->hasProperty($propName)) {
+            if (!$brainRef->hasProperty($propName)) {
                 continue;
             }
-            $ref->getProperty($propName)->setValue(null, $value);
+            $brainRef->getProperty($propName)->setValue(null, $value);
+        }
+
+        $titanRef = new ReflectionClass(TitanFilter::class);
+        foreach ($this->deploySnapshot as $name => $value) {
+            $titanRef->getProperty($name)->setValue(null, $value);
         }
     }
 }

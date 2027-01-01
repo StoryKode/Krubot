@@ -4,7 +4,8 @@ declare(strict_types=1);
 
 namespace KrubiK\Testability\ToolBox\Cases;
 
-use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
+// Illuminate\Foundation\Testing\TestCase
+use Orchestra\Testbench\TestCase as BaseTestCase;
 use KrubiK\Testability\ToolBox\Terminal;
 
 /**
@@ -31,7 +32,7 @@ abstract class TestCase extends BaseTestCase
     /**
      * Setup the test environment.
      * 
-     * Boots the Laravel application framework via the parent Illuminate\Foundation\Testing\TestCase,
+     * Boots the Laravel application framework via the parent Orchestra\Testbench\TestCase,
      * making the service container ($app, app(), config, etc.) fully available 
      * to all downstream tests.
      *
@@ -61,5 +62,25 @@ abstract class TestCase extends BaseTestCase
         // Put any global cleanup logic here if needed
 
         parent::tearDown();
+    }
+
+    protected function getPackageProviders($app): array
+    {
+        return [
+            \KrubiK\Providers\KrubotInstallerProvider::class,
+            \KrubiK\Extensions\BlackWire::class,
+            \KrubiK\Providers\KrubotRouteProvider::class,
+            \KrubiK\Providers\KrubotServiceProvider::class,
+        ];
+    }
+
+    protected function getPackageAliases($app): array
+    {
+        return [
+            'KruboT'  => \KrubiK\Facades\KruboT::class,
+            'Opcache' => \KrubiK\Facades\Opcache::class,
+            'Article' => \KrubiK\Facades\Article::class,
+            'CyberSense' => \KrubiK\Facades\CyberSense::class,
+        ];
     }
 }

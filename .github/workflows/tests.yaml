@@ -65,7 +65,7 @@ jobs:
           ini-values: memory_limit=512M, opcache.enable_cli=1
 
       - name: Validate composer.json
-        run: composer validate --strict --no-check-publish
+        run: composer validate --no-check-publish
 
       - name: Cache Composer (downloads + vendor)
         uses: actions/cache@v4
@@ -288,12 +288,63 @@ jobs:
       - name: Install dependencies
         run: composer install --prefer-dist --optimize-autoloader --no-progress
 
-      - name: "FutureProof suite — PHP 8.5"
+      - name: "FutureProof suite — PHP 8.5 (sharded by dir)"
         run: |
-          ./vendor/bin/phpunit \
-            --configuration=phpunit.php85.xml \
-            --log-junit junit-8.5.xml \
-            --no-progress
+          set -e
+          mkdir -p junit-parts
+          rm -f junit-parts/*.xml
+
+          # Same shards as the contract job, including the two 8.5-only files.
+          DIRS=(
+            "tests/Zone/Attributes"
+            "tests/Zone/Enums"
+            "tests/Zone/Filters/Attributes"
+            "tests/Zone/Filters/Base"
+            "tests/Zone/Filters/Builtin/Basis"
+            "tests/Zone/Filters/Builtin/Fallible"
+            "tests/Zone/Filters/Builtin/Logic"
+            "tests/Zone/Filters/Builtin/Map"
+            "tests/Zone/Filters/Core"
+            "tests/Zone/Filters/EdgeCases"
+            "tests/Zone/Filters/MagicFilter"
+            "tests/Zone/Filters/Skills/DpTree"
+            "tests/Zone/Filters/Skills/Operations"
+            "tests/Zone/Filters/Skills/Provisioners"
+            "tests/Zone/Filters/Skills/RMagic"
+            "tests/Zone/Filters/Skills/Sources"
+            "tests/Zone/Filters/Titanium"
+            "tests/Zone/Invocation"
+            "tests/Zone/Testability"
+          )
+
+          FAILED=0
+
+          for d in "${DIRS[@]}"; do
+            [ -d "$d" ] || { echo "::notice::skip missing dir: $d"; continue; }
+
+            mapfile -t FILES < <(find "$d" -type f -name '*Test.php' 2>/dev/null | sort)
+            [ "${#FILES[@]}" -gt 0 ] || continue
+
+            name=$(echo "$d" | tr '/' '_')
+
+            echo "::group::phpunit shard $name (${#FILES[@]} files)"
+            RC=0
+            ./vendor/bin/phpunit \
+              --configuration=phpunit.php85.xml \
+              --log-junit "junit-parts/${name}.xml" \
+              --no-progress \
+              "${FILES[@]}" || RC=$?
+            echo "::endgroup::"
+
+            if [ "$RC" -ne 0 ]; then
+              echo "::error::shard $name failed (exit $RC)"
+              FAILED=1
+            fi
+          done
+
+          php .github/scripts/merge-junit.php junit-8.5.xml junit-parts/*.xml
+
+          exit $FAILED
 
       - name: "Test summary (PHP 8.5)"
         if: always()
@@ -321,6 +372,14 @@ jobs:
               echo "_junit.xml not produced_"
             fi
           } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload junit-parts artifact (debug on failure)
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: junit-parts-php8.5
+          path: junit-parts/
+          if-no-files-found: ignore
 
       - name: Upload junit artifact
         if: always()

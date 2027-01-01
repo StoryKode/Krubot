@@ -28,17 +28,20 @@ use KrubiK\WebHook\HyperionLink;
 // :: #MandatorySection ]|>>>. END
 
 // Import what you really need
+use KrubiK\Filters\F;
+use const KrubiK\Filters\F;
+
 use KrubiK\Enums\Signal;
 use KrubiK\Attributes\WarLord;
 use KrubiK\Helpers\AmethystMatrix;
-use KrubiK\UI\Article;
-use KrubiK\UI\Buttons\PowerButton;
+use KrubiK\Facades\Article;
+use KrubiK\Keyboard\PowerButton;
 
 
 // ═══ ثبت handlerها روی singleton ═══════════════════════════════════════
-//  Krubot::Dispatcher() → HyperionLink::bot() → Container::getInstance()
-//  → همان singleton که process() بعداً استفاده می‌کند
-$bot = Krubot::Dispatcher(); // #MandatorySection
+//  Krubot::Dispatcher() || dp() → HyperionLink::bot() → Container::getInstance()
+//  → همان singleton که process() بعداً استفاده می‌کند اما قابل Mutate&|Trace توسط HyperionLink
+$bot = Krubot::dp('telegram_support', 'botToken:123456787978977897464'); // #MandatorySection
 
 
 // <<<!- HERE IS THE START OF YOUR CUSTOM BOT HANDLERS
@@ -63,7 +66,11 @@ $bot->onAction('menu', static function (#[WarLord] Krubot $bot): void {
     $bot->reply('منو اصلی 📋')->send();
 });
 
-$bot->onCommand('register', static function (#[WarLord] Krubot $bot): void {
+$route = $bot->onCommand('register', fn()=>null);
+// OR
+$route = $bot->onCommand('register');
+// ;)
+$route->appendAction(static function (#[WarLord] Krubot $bot): void {
     $bot->reply('📝 نام کامل خود را وارد کنید:')->send();
     $bot->now('collecting_name');
 });
@@ -101,25 +108,36 @@ $bot->onType(Signal::Text)
 // Note! operation/source names may be updated in newer Versions, this code just trying to show you how to use `onMessage()`
 $route =
 $bot->onMessage(
-        F::chat()->type->eq('supergroup')
-        ->and(
+        F::chat()->type->eq('supergroup')->and(
+
+            // Condition #1
             F::from()->is_bot->isFalse(),
+
+            // Condition #2
             F::text()->trim()->lower()->startsWithAny(['/promote', '!promote'])
                 ->or(
-                    F::replyToMessage()->exists(),
-                    F::text()->trim()->equals('ارتقا')
+                    F->replyToMessage()->exists(),
+                    F->text->trim()->equals('ارتقا')
                 ),
-            // Cross-context dynamic resolution against runtime ContextBag/Tenant!
-            F::from()->id->in(
-                f->tenant->bot->superAdmins->hyd()
+
+            /** // Condition #3 =>
+             * Based-on ::
+             *         Cross-context dynamic resolution against runtime ContextBag/Tenant!
+             * 
+             * @see \KrubiK\Filters\Core\MagicFilter::hyd()
+            */
+            F::from()->id->Among(
+                F->tenant->botInfo->superAdminIds->hyd()
             )
         )
 );
 
 // Multi-Action Binding, to any callable/invokable ;)
-$route->action(PromoteUserHandlerA::class);
 $route->action(PromoteUserHandlerB::class);
-$route->action([PromoteHandler::class, 'userPromote']);
+$route->action(PromoteUserHandlerA::class);
+$route->action([PromoteHandler::class, 'userPromote']); // Main Action [LIFO] , then PromoteUserHandlerA::__invoke(), then PromoteUserHandlerB::__invoke()
+
+// Note! `action()` method also switches Primary-Handler, if you just want to push at end of handlers-list use `appendAction` method
 
 $bot->fallback(static function (#[WarLord] Krubot $bot): void {
     $bot->reply("❓ دستور نامشخص. /start را بزنید.")->send();

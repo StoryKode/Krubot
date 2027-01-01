@@ -36,7 +36,7 @@ abstract class DebuggableFChainTestCase extends TestCase
     /**
      * Setup the test environment.
      * 
-     * Boots the Laravel application framework via the parent Illuminate\Foundation\Testing\TestCase,
+     * Boots the Laravel application framework via the parent Orchestra\Testbench\TestCase,
      * making the service container ($app, app(), config, etc.) fully available 
      * to all downstream tests.
      *
